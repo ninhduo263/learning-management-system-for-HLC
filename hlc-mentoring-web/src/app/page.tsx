@@ -2,12 +2,39 @@
 
 import {
   ArrowRightOutlined,
-  CheckCircleFilled,
-  FireFilled,
-  RocketFilled,
+  BookOutlined,
   TeamOutlined,
+  TrophyOutlined,
+  WalletOutlined,
 } from "@ant-design/icons";
 import { useRouter } from "next/navigation";
+
+const PILLARS = [
+  {
+    icon: <TeamOutlined />,
+    title: "Mentoring & Recap",
+    desc: "Đặt lịch hẹn hàng tháng, ghi lại bài học sau mỗi buổi gặp cùng mentor.",
+    tone: "blue",
+  },
+  {
+    icon: <BookOutlined />,
+    title: "Học tập định kỳ",
+    desc: "Nộp bài theo chu kỳ, theo dõi tiến độ và nhận phản hồi từ ban học tập.",
+    tone: "sky",
+  },
+  {
+    icon: <WalletOutlined />,
+    title: "HLC Fund",
+    desc: "Gửi minh chứng đóng góp và theo dõi sổ quỹ minh bạch theo từng tuần.",
+    tone: "green",
+  },
+  {
+    icon: <TrophyOutlined />,
+    title: "Điểm phụ cấp",
+    desc: "Tổng hợp điểm hoạt động và phụ cấp hàng tháng rõ ràng, đối chiếu dễ dàng.",
+    tone: "yellow",
+  },
+] as const;
 
 export default function Home() {
   const router = useRouter();
@@ -36,33 +63,27 @@ export default function Home() {
     <div className="dashboard-shell">
       <section className="welcome-card">
         <div className="welcome-copy">
-          <span className="eyebrow"><RocketFilled /> HLC MENTORING</span>
-          <h1>Kết nối để <span>cùng tiến xa.</span></h1>
+          <span className="eyebrow">Cộng đồng Happy Leadership</span>
+          <h1>Kết nối, rèn luyện và đồng hành cùng nhau mỗi tháng.</h1>
           <p>
-            Không gian mentoring của HLC giúp bạn theo dõi lịch hẹn, kết nối
-            cùng mentor và ghi lại những điều học được sau mỗi buổi gặp.
+            Không gian tập trung của HLC giúp mentor, mentee và ban điều hành
+            theo dõi lịch mentoring, bài học tập, sổ quỹ và điểm phụ cấp trong một nơi.
           </p>
           <button className="primary-action" type="button" onClick={openMentoring}>
-            Vào hệ thống <ArrowRightOutlined />
+            Vào không gian làm việc <ArrowRightOutlined />
           </button>
         </div>
-        <div className="welcome-art" aria-hidden="true">
-          <div className="orb orb-one" />
-          <div className="orb orb-two" />
-          <div className="orbit-card">
-            <FireFilled />
-            <strong>7 ngày</strong>
-            <small>duy trì liên tục</small>
-          </div>
-          <div className="floating-check"><CheckCircleFilled /></div>
-        </div>
-      </section>
-      <section className="mentoring-intro">
-        <div className="intro-icon"><TeamOutlined /></div>
-        <div>
-          <span className="section-kicker">MỘT KHÔNG GIAN TẬP TRUNG</span>
-          <h2>Mentoring, học tập, HLC Fund và điểm phụ cấp</h2>
-          <p>Theo dõi lịch mentoring và recap, nộp bài học tập, gửi minh chứng HLC Fund và xem điểm phụ cấp hằng tháng.</p>
+
+        <div className="welcome-pillars" aria-label="Các phân hệ chính">
+          {PILLARS.map((item) => (
+            <div key={item.title} className={`pillar-card pillar-${item.tone}`}>
+              <span className="pillar-icon">{item.icon}</span>
+              <div>
+                <strong>{item.title}</strong>
+                <p>{item.desc}</p>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
     </div>

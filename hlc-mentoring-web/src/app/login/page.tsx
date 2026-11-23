@@ -64,20 +64,20 @@ export default function LoginPage() {
 
     return (
       <main className="login-wait-screen" aria-live="polite" aria-busy="true">
-        <div className="login-wait-glow login-wait-glow-one" />
-        <div className="login-wait-glow login-wait-glow-two" />
         <section className="login-wait-card">
-          <div className="login-wait-brand"><Image className="login-logo-horizontal" src="/brand/hlc-logo-horizontal.png" alt="HLC – Happy Leadership Community" width={1024} height={330} priority /></div>
+          <div className="login-wait-brand">
+            <Image className="login-logo-horizontal" src="/brand/hlc-logo-horizontal.png" alt="HLC – Happy Leadership Community" width={1024} height={330} priority />
+          </div>
           <div className="login-wait-spinner" aria-hidden="true">
             <LoadingOutlined />
           </div>
-          <p className="login-wait-eyebrow">ĐANG KẾT NỐI AN TOÀN</p>
-          <h1>Đăng nhập của bạn đang được xử lý</h1>
+          <p className="login-wait-eyebrow">Đang kết nối an toàn</p>
+          <h1>Đang chuẩn bị không gian làm việc</h1>
           <p className="login-wait-message">{waitingMessage}</p>
           <div className="login-wait-progress" aria-hidden="true"><span /></div>
           <div className="login-wait-footer">
             <SafetyCertificateOutlined />
-            <span>Vui lòng không đóng hoặc tải lại trang</span>
+            <span>Vui lòng giữ nguyên tab trình duyệt</span>
           </div>
           {elapsedSeconds >= 4 && (
             <p className="login-wait-time">Đã chờ {elapsedSeconds} giây</p>
@@ -90,19 +90,25 @@ export default function LoginPage() {
   return (
     <main className="login-screen">
       <section className="login-card">
-        <div className="login-brand"><Image className="login-logo-horizontal" src="/brand/hlc-logo-horizontal.png" alt="HLC – Happy Leadership Community" width={1024} height={330} priority /></div>
-        <h1>Đăng nhập</h1>
-        <p className="login-lead">Kết nối để cùng tiến xa: mentoring, học tập và HLC Fund trong một nơi.</p>
+        <div className="login-brand">
+          <Image className="login-logo-horizontal" src="/brand/hlc-logo-horizontal.png" alt="HLC – Happy Leadership Community" width={1024} height={330} priority />
+        </div>
+        <div className="login-header">
+          <h1>Đăng nhập hệ thống</h1>
+          <p className="login-lead">Không gian làm việc chung cho mentoring, học tập và HLC Fund.</p>
+        </div>
         <Form layout="vertical" size="large" onFinish={onFinish} disabled={isAuthenticating} requiredMark={false}>
-          <Form.Item name="userId" label="Mã thành viên" rules={[{ required: true, message: 'Nhập mã thành viên' }]}>
-            <Input prefix={<UserOutlined />} placeholder="HLC-MTE-00001" autoComplete="username" />
+          <Form.Item name="userId" label="Mã thành viên" rules={[{ required: true, message: 'Vui lòng nhập mã thành viên' }]}>
+            <Input prefix={<UserOutlined />} placeholder="Ví dụ: HLC-MTE-00001" autoComplete="username" />
           </Form.Item>
-          <Form.Item name="password" label="Mật khẩu" rules={[{ required: true, message: 'Nhập mật khẩu' }]}>
-            <Input.Password prefix={<LockOutlined />} autoComplete="current-password" />
+          <Form.Item name="password" label="Mật khẩu" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}>
+            <Input.Password prefix={<LockOutlined />} placeholder="Nhập mật khẩu" autoComplete="current-password" />
           </Form.Item>
-          <Button type="primary" htmlType="submit" block loading={isAuthenticating}>Đăng nhập</Button>
+          <Button type="primary" htmlType="submit" block loading={isAuthenticating} className="login-submit-btn">
+            Đăng nhập
+          </Button>
           <p className="login-hint">
-            Mật khẩu mặc định là ngày sinh dạng ddmmyyyy (ví dụ 20052003), hoặc do quản trị viên cung cấp.
+            Mật khẩu mặc định là ngày sinh dạng <code>ddmmyyyy</code> (ví dụ 20052003), hoặc do quản trị viên cấp.
           </p>
         </Form>
         <div className="login-stripe" aria-hidden="true"><span /><span /><span /><span /></div>

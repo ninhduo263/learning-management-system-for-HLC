@@ -334,7 +334,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         <Header className="app-header sticky top-0 z-20 px-4 sm:px-6 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
             {isMobile && <Button aria-label="Mở menu" type="text" size="large" icon={<MenuOutlined />} onClick={() => setDrawerOpen(true)} />}
-            <div className="header-title"><span>{roleLabel}</span><strong>Xin chào, {user.fullName.split(' ').slice(-1)[0]} 👋</strong></div>
+            <div className="header-title"><span>{roleLabel}</span><strong>Xin chào, {user.fullName.split(' ').slice(-1)[0]}</strong></div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -376,11 +376,14 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
                   : '--/--/----'}
               </div>
             )}
-            <span className="hidden sm:inline text-sm text-gray-600 truncate max-w-52">{user.fullName} ({user.userId})</span>
-            <Tag className="role-tag"><UserOutlined /> {user.role}</Tag>
+            <div className="header-user-pill">
+              <span className="hidden md:inline text-sm font-semibold text-[#0E1B4D] truncate max-w-48">{user.fullName} <span className="text-[#5A6480] font-normal">({user.userId})</span></span>
+              <Tag className="role-tag !m-0"><UserOutlined /> {user.role}</Tag>
+            </div>
             <Button
               type="text"
               size={isMobile ? 'large' : 'middle'}
+              className="header-logout-btn"
               icon={<LogoutOutlined />}
               onClick={async () => {
                 if (!(await confirmLeave(modal))) return;
