@@ -388,6 +388,76 @@ export const recapDelegationApi = {
     apiJson<SessionView>(`/mentoring/recaps/${recapId}/review`, { method: 'PUT', json: body })
 };
 
+// ---------- Theo dõi trạng thái cặp mentoring được chỉ định ----------
+
+/** Khớp giới hạn ở máy chủ (mentoring-watch.rules.ts) */
+export const WATCH_PAIR_COUNT = 3;
+export const WATCH_MAX_VIEWERS = 12;
+
+export type WatchTarget = 'MENTEE' | 'MENTOR';
+export type WatchStatus = 'UPCOMING' | 'ACTIVE' | 'EXPIRED' | 'ENDED';
+export const WATCH_TARGET_LABEL: Record<WatchTarget, string> = { MENTEE: 'MTE', MENTOR: 'MTO' };
+export const WATCH_STATUS: Record<WatchStatus, { label: string; color: string }> = {
+  UPCOMING: { label: 'Sắp hiệu lực', color: 'blue' },
+  ACTIVE: { label: 'Đang theo dõi', color: 'green' },
+  EXPIRED: { label: 'Đã hết hạn', color: 'default' },
+  ENDED: { label: 'Đã kết thúc', color: 'red' }
+};
+export interface WatchMember { _id: string; memberCode: string; fullName: string }
+export interface WatchListSummary {
+  _id: string;
+  name: string;
+  targetType: WatchTarget;
+  startDate: string;
+  endDate: string | null;
+}
+export interface WatchListView extends WatchListSummary {
+  status: WatchStatus;
+  pairs: { _id: string; code: string; status: string | null; mentor: WatchMember | null; mentee: WatchMember | null }[];
+  viewers: WatchMember[];
+  createdBy: string | null;
+  updatedBy: string | null;
+  endedBy: string | null;
+  endedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface WatchSide { status: RoleRecapStatus; reviewStatus: ReviewStatus | null }
+export interface WatchPairBoard {
+  _id: string;
+  code: string;
+  /** null: cặp đã bị xóa khỏi hệ thống */
+  status: 'ACTIVE' | 'ENDED' | 'CANCELLED' | null;
+  mentor: { memberCode: string; fullName: string } | null;
+  mentee: { memberCode: string; fullName: string } | null;
+  months: { year: number; month: number; pairStatus: PairRecapStatus; mentor: WatchSide; mentee: WatchSide; startAt: string | null; endAt: string | null }[];
+  lastSchedule: { startAt: string; endAt: string | null } | null;
+  nextSchedule: { startAt: string; endAt: string | null } | null;
+  attention: string[];
+  lastUpdatedAt: string | null;
+}
+export interface WatchBoard extends WatchListSummary { status: WatchStatus; generatedAt: string; pairs: WatchPairBoard[] }
+export interface WatchListInput {
+  name: string;
+  targetType: WatchTarget;
+  pairIds: string[];
+  viewerIds: string[];
+  startDate: string;
+  endDate: string | null;
+}
+export interface WatchLog { _id: string; action: string; summary: string; actorName: string; createdAt: string }
+export const mentoringWatchApi = {
+  /** Danh sách đang hiệu lực tôi được chỉ định xem */
+  mine: () => apiJson<WatchListSummary[]>('/mentoring-watch/mine'),
+  board: (id: string) => apiJson<WatchBoard>(`/mentoring-watch/${id}/board`),
+  // Quản lý: Trưởng ban Mentoring, Admin toàn cục
+  list: () => apiJson<WatchListView[]>('/mentoring-watch'),
+  create: (body: WatchListInput) => apiJson<WatchListView>('/mentoring-watch', { method: 'POST', json: body }),
+  update: (id: string, body: WatchListInput) => apiJson<WatchListView>(`/mentoring-watch/${id}`, { method: 'PUT', json: body }),
+  end: (id: string) => apiJson<WatchListView>(`/mentoring-watch/${id}/end`, { method: 'PUT' }),
+  history: (id: string) => apiJson<WatchLog[]>(`/mentoring-watch/${id}/history`)
+};
+
 const dateTimeFormat = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
   day: '2-digit',

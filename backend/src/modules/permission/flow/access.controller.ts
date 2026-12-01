@@ -45,6 +45,8 @@ export class AccessController {
         return {
             systemRole: user.systemRole,
             isSuperAdmin,
+            /** Super Admin khẩn cấp (isSuperAdmin ở trên nghĩa là Admin toàn cục / vận hành) */
+            isEmergencyAdmin: isSuperAdmin && Boolean(user.isSuperAdmin),
             scopes: [...capabilities.scopes],
             /** Phạm vi có quyền GHI (scopes gồm cả phạm vi chỉ xem): FE dùng để ẩn nút sửa của người chỉ được xem */
             writeScopes: [...capabilities.writeScopes],

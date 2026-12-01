@@ -24,7 +24,7 @@ docker compose up -d --build
 | Backend NestJS (`backend/`) | http://localhost:5000 |
 | Swagger | http://localhost:5000/api |
 
-- Tài khoản admin mặc định: `admin` / `admin` (đổi bằng `ADMIN_PASSWORD` trước lần chạy đầu).
+- Tài khoản admin đầu tiên: `admin`, mật khẩu là `ADMIN_PASSWORD` trong `.env` (bắt buộc đặt, phải đổi ở lần đăng nhập đầu). Super Admin khẩn cấp: xem `backend/docs/BREAK_GLASS.md`.
 - Bắt đầu sử dụng:
   1. Vào **Dashboard → Import Excel thành viên**.
   2. Bấm **Tạo tài khoản**. Thành viên đăng nhập bằng mã viết thường (`hlc-mte-00001`), mật khẩu là ngày sinh `ddmmyyyy`.

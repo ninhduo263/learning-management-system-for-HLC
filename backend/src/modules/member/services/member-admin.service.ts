@@ -90,6 +90,9 @@ export class MemberAdminService {
             throw ApiError.BadRequest("error-password-reset-self");
         const account = await this.userModel.findByPk(member.userId);
         if (!account) throw ApiError.BadRequest("error-member-no-account");
+        // Tài khoản Admin chỉ được đặt lại ở quy trình riêng của Super Admin (kể cả khi bị gắn vào hồ sơ thành viên)
+        if (account.systemRole === SystemRole.ADMIN || account.isSuperAdmin)
+            throw ApiError.Forbidden("error-emergency-admin-only");
         const password = initialPassword();
         const now = this.timeService.now();
         await this.sequelize.transaction(async (t) => {

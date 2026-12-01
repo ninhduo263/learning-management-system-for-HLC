@@ -1,4 +1,7 @@
 import { MentoringSuggestService } from "./flow/mentoring-suggest.service";
+import { MentoringWatchController } from "./flow/mentoring-watch.controller";
+import { MentoringWatchService } from "./flow/mentoring-watch.service";
+import { MentoringWatchListModel } from "./models/mentoring-watch-list.model";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -62,11 +65,13 @@ import { MentoringAwardService } from "./services/mentoring-award.service";
             MentoringAwardModel,
             MentoringImportBatchModel,
             RecapDelegationModel,
+            MentoringWatchListModel,
         ]),
     ],
     controllers: [
         MentoringAdminController,
         MentoringMemberController,
+        MentoringWatchController,
         MentoringQuarterController,
         MentorPreferenceController,
         MentorPreferenceItemController,
@@ -78,6 +83,7 @@ import { MentoringAwardService } from "./services/mentoring-award.service";
     ],
     providers: [
         MentoringSuggestService,
+        MentoringWatchService,
         MentoringFlowService,
         RecapAccessService,
         RecapScoreService,

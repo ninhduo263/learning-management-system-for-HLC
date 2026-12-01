@@ -206,10 +206,10 @@ export default function AdminModulesPage() {
   };
 
   const current = modules.find((item) => item._id === activeModuleId);
-  const makeModuleSelect = (pool: LearningModule[]) => (
+  const makeModuleSelect = (pool: LearningModule[], scopeKey: 'myReviewScope' | 'myProgressScope') => (
     <Space wrap>
       <Select
-        className="min-w-64"
+        className="w-64 max-w-full"
         value={pool.some((m) => m._id === activeModuleId) ? activeModuleId : pool[0]?._id}
         onChange={setModuleId}
         placeholder="Chọn module"
@@ -218,7 +218,7 @@ export default function AdminModulesPage() {
           label: `${item.name}${item.pendingReviews ? ` (${item.pendingReviews} chờ duyệt)` : ''}`
         }))}
       />
-      {current?.myScope === 'OWN_MTE_GROUPS' && !access?.isSuperAdmin && (
+      {current?.[scopeKey] === 'OWN_MTE_GROUPS' && !access?.isSuperAdmin && (
         <Tag color="cyan">Phạm vi: Nhóm MTE bạn phụ trách</Tag>
       )}
     </Space>
@@ -299,18 +299,18 @@ export default function AdminModulesPage() {
       key: 'review',
       label: 'Duyệt & chấm bài',
       children: current?.isRecapModule
-        ? <RecapGradingPanel key={current._id} extra={makeModuleSelect(reviewableModules)} />
+        ? <RecapGradingPanel key={current._id} extra={makeModuleSelect(reviewableModules, 'myReviewScope')} />
         : current && permsOf(current).includes('REVIEW_SUBMISSIONS')
-          ? <ReviewPanel key={current._id} module={current} moduleSelect={makeModuleSelect(reviewableModules)} onChanged={load} />
+          ? <ReviewPanel key={current._id} module={current} moduleSelect={makeModuleSelect(reviewableModules, 'myReviewScope')} onChanged={load} />
           : null
     }] : []),
     ...(progressModules.length > 0 ? [{
       key: 'progress',
       label: 'Tiến độ',
       children: current?.isRecapModule
-        ? <div className="space-y-2">{makeModuleSelect(progressModules)}<Alert type="info" showIcon title="Recap mentoring theo dõi ở trang Ghép cặp mentoring (trạng thái nộp) và Nhóm của Leader." /></div>
+        ? <div className="space-y-2">{makeModuleSelect(progressModules, 'myProgressScope')}<Alert type="info" showIcon title="Recap mentoring theo dõi ở trang Ghép cặp mentoring (trạng thái nộp) và Nhóm của Leader." /></div>
         : current && permsOf(current).includes('VIEW_MODULE_PROGRESS')
-          ? <ProgressPanel key={current._id} module={current} moduleSelect={makeModuleSelect(progressModules)} />
+          ? <ProgressPanel key={current._id} module={current} moduleSelect={makeModuleSelect(progressModules, 'myProgressScope')} />
           : null
     }] : []),
     ...(canSeeConfigTab ? [{ key: 'modules', label: 'Cấu hình module', children: moduleTab }] : []),

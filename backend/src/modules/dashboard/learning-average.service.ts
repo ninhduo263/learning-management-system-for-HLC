@@ -19,6 +19,7 @@ import {
 import {
     EffectiveModuleAccess,
     GroupAccessService,
+    moduleGroupScope,
 } from "@module/organization/flow/group-access.service";
 import { AdminScope } from "@module/permission/common/constant";
 import { PeriodModel } from "@module/period/models/period.model";
@@ -320,12 +321,13 @@ export class LearningAverageService {
             const memberGrpId = groupOfMember.get(item.memberId)?._id ?? null;
             if (query.groupId && memberGrpId !== query.groupId) return false;
             if (moduleScope) {
-                const modAcc = moduleAccess[item.moduleId];
+                const groupIds = moduleGroupScope(
+                    moduleAccess[item.moduleId],
+                    ModulePermission.VIEW_MODULE_PROGRESS,
+                );
                 if (
-                    modAcc &&
-                    modAcc.allowedMteGroupIds !== null &&
-                    (!memberGrpId ||
-                        !modAcc.allowedMteGroupIds.includes(memberGrpId))
+                    groupIds !== null &&
+                    (!memberGrpId || !groupIds.includes(memberGrpId))
                 ) {
                     return false;
                 }
@@ -533,7 +535,11 @@ export class LearningAverageService {
                         }));
                     }
                     const hasUnrestricted = moduleScope.some(
-                        (id) => moduleAccess[id]?.allowedMteGroupIds === null,
+                        (id) =>
+                            moduleGroupScope(
+                                moduleAccess[id],
+                                ModulePermission.VIEW_MODULE_PROGRESS,
+                            ) === null,
                     );
                     if (hasUnrestricted) {
                         return groups.map((group) => ({
@@ -543,7 +549,11 @@ export class LearningAverageService {
                     }
                     const allowedSet = new Set(
                         moduleScope.flatMap(
-                            (id) => moduleAccess[id]?.allowedMteGroupIds ?? [],
+                            (id) =>
+                                moduleGroupScope(
+                                    moduleAccess[id],
+                                    ModulePermission.VIEW_MODULE_PROGRESS,
+                                ) ?? [],
                         ),
                     );
                     return groups

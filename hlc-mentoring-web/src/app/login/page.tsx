@@ -5,11 +5,11 @@ import { useEffect, useState } from 'react';
 import { Form, Input, Button, App } from 'antd';
 import { LockOutlined, UserOutlined, LoadingOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
-import { apiJson, clearSession, saveSession, type AppRole } from '@/lib/api';
+import { ApiError, apiJson, clearSession, saveSession, type AppRole } from '@/lib/api';
 
 interface LoginValues {
   userId: string;
-  password: string;
+  password: string; reason?: string;
 }
 
 export default function LoginPage() {
@@ -24,6 +24,9 @@ export default function LoginPage() {
     return () => window.clearInterval(timer);
   }, [isAuthenticating]);
 
+  const [needReason, setNeedReason] = useState(false);
+  const [form] = Form.useForm<LoginValues>();
+
   const onFinish = async (values: LoginValues) => {
     if (isAuthenticating) return;
     setElapsedSeconds(0);
@@ -31,7 +34,7 @@ export default function LoginPage() {
     try {
       const tokens = await apiJson<{ accessToken: string; refreshToken: string }>('/auth/login', {
         method: 'POST',
-        json: { username: values.userId.trim().toLowerCase(), password: values.password, platform: 'Web' }
+        json: { username: values.userId.trim().toLowerCase(), password: values.password, platform: 'Web', ...(needReason && { reason: values.reason }) }
       });
       saveSession(tokens);
       const account = await apiJson<{ username: string; fullname?: string; systemRole: string }>('/user/me');
@@ -51,6 +54,7 @@ export default function LoginPage() {
       router.replace(role === 'ADMIN' ? '/admin-dashboard' : role === 'MENTOR' ? '/mentor-dashboard' : '/mentee-dashboard');
     } catch (error) {
       setIsAuthenticating(false);
+      if (error instanceof ApiError && error.code === 'error-emergency-reason-required') setNeedReason(true);
       message.error(error instanceof Error ? error.message : 'Đăng nhập thất bại');
     }
   };
@@ -97,13 +101,18 @@ export default function LoginPage() {
           <h1>Đăng nhập hệ thống</h1>
           <p className="login-lead">Không gian làm việc chung cho mentoring, học tập và HLC Fund.</p>
         </div>
-        <Form layout="vertical" size="large" onFinish={onFinish} disabled={isAuthenticating} requiredMark={false}>
+        <Form form={form} layout="vertical" size="large" onFinish={onFinish} disabled={isAuthenticating} requiredMark={false}>
           <Form.Item name="userId" label="Mã thành viên" rules={[{ required: true, message: 'Vui lòng nhập mã thành viên' }]}>
             <Input prefix={<UserOutlined />} placeholder="Ví dụ: HLC-MTE-00001" autoComplete="username" />
           </Form.Item>
           <Form.Item name="password" label="Mật khẩu" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}>
             <Input.Password prefix={<LockOutlined />} placeholder="Nhập mật khẩu" autoComplete="current-password" />
           </Form.Item>
+          {needReason && (
+            <Form.Item name="reason" label="Lý do dùng Super Admin" rules={[{ required: true, whitespace: true, message: 'Nhập lý do (được ghi nhật ký)' }]}>
+              <Input maxLength={500} />
+            </Form.Item>
+          )}
           <Button type="primary" htmlType="submit" block loading={isAuthenticating} className="login-submit-btn">
             Đăng nhập
           </Button>

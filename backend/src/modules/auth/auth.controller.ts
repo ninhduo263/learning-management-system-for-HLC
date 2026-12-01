@@ -12,6 +12,21 @@ export class AuthController extends BaseControllerFactory(
     AuthConditionDto,
     Auth,
     Auth,
+    {
+        // Phiên đăng nhập do hệ thống quản lý: không sửa / xóa / xuất qua CRUD chung
+        import: { enable: false },
+        routes: {
+            create: { enable: false },
+            updateById: { enable: false },
+            updateByIds: { enable: false },
+            deleteById: { enable: false },
+            deleteByIds: { enable: false },
+            upsert: { enable: false },
+            getOneOrUpsert: { enable: false },
+            exportDefinition: { enable: false },
+            exportXlsx: { enable: false },
+        },
+    },
 ) {
     constructor(private readonly authService: AuthService) {
         super(authService);

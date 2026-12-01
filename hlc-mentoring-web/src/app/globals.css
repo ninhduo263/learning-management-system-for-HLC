@@ -434,6 +434,14 @@ body {
 }
 
 /* ===================== Responsive Shell & Mobile ===================== */
+/* Bảng không khai báo scroll: rộng quá thì cuộn trong bảng, không đẩy cả trang tràn ngang */
+.ant-table-container > .ant-table-content { overflow-x: auto; }
+
+/* Máy tính bảng và laptop nhỏ: header chỉ giữ ngày và vai trò (họ tên đã có ở lời chào) để không tràn ngang */
+@media (max-width: 1279px) {
+  .header-user-pill > span:first-child { display: none; }
+  .mock-date-caption { display: none; }
+}
 @media (max-width: 575px) {
   .app-header {
     height: auto !important;
@@ -487,10 +495,16 @@ body {
   .role-tabs button { min-height: 44px; padding: 8px 10px; font-size: 14.5px; }
 
   .app-content { min-width: 0; padding: 12px; }
+  .app-content .ant-segmented { max-width: 100%; overflow-x: auto; }
+  .app-content .ant-tag { max-width: 100%; height: auto; white-space: normal; }
+  .app-content .ant-upload-wrapper, .app-content .ant-upload-wrapper .ant-btn { max-width: 100%; }
   .app-content .ant-card .ant-card-head { padding-inline: 14px; min-height: 50px; }
   .app-content .ant-card .ant-card-body { padding: 14px; }
   .app-content .ant-card .ant-card-head-wrapper { align-items: flex-start; gap: 8px; }
   .app-content .ant-card .ant-card-extra { max-width: 55%; padding-block: 10px; }
+  /* Thẻ có nhiều nút ở tiêu đề: nút xuống dưới tiêu đề, dùng hết chiều ngang */
+  .app-content .ant-card.stack-head > .ant-card-head > .ant-card-head-wrapper { flex-direction: column; gap: 0; padding-top: 10px; }
+  .app-content .ant-card.stack-head > .ant-card-head > .ant-card-head-wrapper > .ant-card-extra { max-width: 100%; margin-inline-start: 0; }
 
   .ant-table-wrapper, .ant-table-container { max-width: 100%; }
   .ant-table-wrapper .ant-table { font-size: 14px; }

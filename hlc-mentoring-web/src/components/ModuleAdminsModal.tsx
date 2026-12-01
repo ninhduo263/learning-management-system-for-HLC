@@ -62,9 +62,9 @@ export default function ModuleAdminsModal({
         if (!active) return;
         setConfig(current);
         setFullIds(current.members.map((item) => item._id));
-        setFullPerms(current.permissions?.length ? current.permissions : DEFAULT_FULL_MODULE_PERMISSIONS);
+        setFullPerms(current.permissions ?? DEFAULT_FULL_MODULE_PERMISSIONS);
         setGroupIds(current.groupMembers.map((item) => item._id));
-        setGroupPerms(current.groupPermissions?.length ? current.groupPermissions : DEFAULT_GROUP_MODULE_PERMISSIONS);
+        setGroupPerms(current.groupPermissions ?? DEFAULT_GROUP_MODULE_PERMISSIONS);
         setMembers(all.filter((item) => item.status === 'ACTIVE'));
         setMteGroups(groups.filter((g) => g.isActive && (g.groupKind ?? 'MENTEE') === 'MENTEE'));
       })

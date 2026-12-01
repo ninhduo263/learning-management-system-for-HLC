@@ -506,7 +506,9 @@ export interface LearningModule {
   /** Quyền thực tế của người đang đăng nhập trên module này */
   myPermissions?: ModulePermissionCode[];
   /** Phạm vi dữ liệu thực tế của người đang đăng nhập trên module này */
-  myScope?: ModuleDataScope;
+  /** Phạm vi của quyền Duyệt & chấm bài / Xem tiến độ (2 quyền có thể khác phạm vi) */
+  myReviewScope?: ModuleDataScope;
+  myProgressScope?: ModuleDataScope;
 }
 
 export type ModulePermissionCode =
@@ -528,8 +530,8 @@ export interface ModuleRoleGrant {
 export interface EffectiveModuleAccess {
   moduleId: string;
   permissions: ModulePermissionCode[];
-  /** null = toàn bộ thành viên module; string[] = danh sách groupId nhóm MTE được phép xem/chấm */
-  allowedMteGroupIds: string[] | null;
+  /** Phạm vi của từng quyền: null = toàn bộ thành viên module; string[] = các groupId nhóm MTE được phép */
+  groupIdsByPermission: Partial<Record<ModulePermissionCode, string[] | null>>;
   delegatedReviewByGroup?: Record<string, { memberId: string; name: string }>;
 }
 
@@ -541,11 +543,11 @@ export const MODULE_PERMISSIONS: ModulePermissionCode[] = [
   'MANAGE_LIBRARY'
 ];
 
+/** Gợi ý khi chỉ định mới: Sửa cấu hình và Quản lý thư viện phải chủ động tích thêm */
 export const DEFAULT_FULL_MODULE_PERMISSIONS: ModulePermissionCode[] = [
   'VIEW_MODULE_PROGRESS',
   'REVIEW_SUBMISSIONS',
-  'MANAGE_AUDIENCE',
-  'EDIT_MODULE_CONFIG'
+  'MANAGE_AUDIENCE'
 ];
 
 export const DEFAULT_GROUP_MODULE_PERMISSIONS: ModulePermissionCode[] = [
@@ -746,7 +748,8 @@ export interface LeaderGroupAccess {
   source?: 'GROUP' | 'BAN' | 'DELEGATION';
 }
 export interface MyAccess {
-  systemRole: string; isSuperAdmin: boolean; scopes: AdminScope[];
+  /** isSuperAdmin = Admin toàn cục (vận hành); isEmergencyAdmin = Super Admin khẩn cấp */
+  systemRole: string; isSuperAdmin: boolean; isEmergencyAdmin?: boolean; scopes: AdminScope[];
   /** Hành động cấp hệ thống: LOCK_PERIOD, EDIT_POINTS, VIEW_PAYOUT, EXPORT_PERSONAL, VIEW_ACTIVITY_LOG */
   actions: string[];
   /** null = mọi module */
@@ -1323,4 +1326,17 @@ export const historyApi = {
   revert: (id: string) => apiJson(`/mentoring/history/batches/${id}/revert`, { method: 'POST' }),
   proxyRecap: (sessionId: string, body: { role: 'MENTOR' | 'MENTEE'; content: string; fileIds?: string[]; submittedAt?: string; reason: string }) =>
     apiJson(`/mentoring/sessions/${sessionId}/recap/proxy`, { method: 'POST', json: body })
+};
+
+// ---------- Tài khoản quản trị (Super Admin khẩn cấp) ----------
+
+export interface AdminAccount { _id: string; username: string; fullname: string | null; email: string; isSuperAdmin: boolean; disabledAt: string | null; mustChangePassword: boolean; passwordChangedAt: string | null }
+export interface SecurityLog { _id: string; action: string; summary: string; actorName: string; createdAt: string }
+export interface TemporaryPassword { username: string; password: string }
+export const adminAccountApi = {
+  list: () => apiJson<AdminAccount[]>('/admin-accounts'),
+  securityLog: () => apiJson<SecurityLog[]>('/admin-accounts/security-log'),
+  create: (body: { username: string; email: string; fullname: string; reason: string }) => apiJson<TemporaryPassword>('/admin-accounts', { method: 'POST', json: body }),
+  resetPassword: (id: string, body: { reason: string; verified: boolean }) => apiJson<TemporaryPassword>(`/admin-accounts/${id}/reset-password`, { method: 'POST', json: body }),
+  setDisabled: (id: string, disabled: boolean, reason: string) => apiJson(`/admin-accounts/${id}/${disabled ? 'disable' : 'enable'}`, { method: 'POST', json: { reason } })
 };

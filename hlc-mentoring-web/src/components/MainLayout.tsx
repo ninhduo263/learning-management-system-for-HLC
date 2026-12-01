@@ -6,6 +6,7 @@ import {
   DashboardOutlined,
   TeamOutlined,
   LogoutOutlined,
+  LockOutlined,
   MenuOutlined,
   UserOutlined,
   CalendarOutlined,
@@ -31,6 +32,7 @@ import { proposalApi, type AdminScope } from '@/services/hlcApi';
 import { loadAccess } from '@/lib/useAccess';
 import { confirmLeave } from '@/lib/unsavedGuard';
 import { profileApprovalApi } from '@/services/hlcApi';
+import { mentoringWatchApi } from '@/services/mentoringApi';
 
 const { Header, Sider, Content } = Layout;
 
@@ -62,6 +64,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const [actions, setActions] = useState<string[]>([]);
   const [canViewLearningAvg, setCanViewLearningAvg] = useState(false);
   const [proposalAbility, setProposalAbility] = useState({ canPropose: 0, canDecide: 0, pending: 0 });
+  const [isWatcher, setIsWatcher] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const { message, modal } = App.useApp();
   const [canApproveProfile, setCanApproveProfile] = useState(false);
@@ -76,6 +79,8 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const pathname = usePathname();
   const screens = useBreakpoint();
   const isMobile = screens.xs === true;
+  /** Điện thoại và máy tính bảng: menu nằm trong ngăn kéo, nhường chỗ cho nội dung */
+  const menuInDrawer = screens.lg === false;
   const isMockDateEnabled = mockDate !== null;
 
   useEffect(() => {
@@ -98,6 +103,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
       setIsGroupLeader(false);
       setActions([]);
       setCanViewLearningAvg(false);
+      setIsWatcher(false);
       setProposalAbility({ canPropose: 0, canDecide: 0, pending: 0 });
       setMustChangePassword(false);
       setCanApproveProfile(false);
@@ -147,7 +153,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
 
   // Quyền quản trị theo phạm vi (mentee/mentor được giao duyệt quỹ, quản lý module, vai trò cấp ban, ủy quyền...)
   useEffect(() => {
-    if (!user || user.role === 'ADMIN') return;
+    if (!user) return;
     let active = true;
     const refresh = () => loadAccess(true).then((access) => {
       if (!active) return;
@@ -198,10 +204,23 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('hlc-proposal-change', refresh); window.removeEventListener('hlc-access-change', refresh); };
   }, [user]);
 
+  // Được chỉ định theo dõi cặp mentoring: hiện menu khi còn danh sách hiệu lực (gỡ tên / kết thúc thì ẩn)
+  useEffect(() => {
+    if (!user || user.role === 'ADMIN') return;
+    let active = true;
+    const refresh = () => mentoringWatchApi.mine().then((rows) => { if (active) setIsWatcher(rows.length > 0); }).catch(() => undefined);
+    void refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [user]);
+
   // Công tắc "bắt buộc đổi mật khẩu lần đầu" (Admin bật khi lên production): chỉ cho ở trang hồ sơ
   useEffect(() => {
-    if (mustChangePassword && pathname !== '/profile') router.replace('/profile?doiMatKhau=1');
-  }, [mustChangePassword, pathname, router]);
+    // Admin dùng trang Tài khoản & bảo mật; trang Hồ sơ chỉ dành cho thành viên
+    if (user?.role === 'ADMIN') {
+      if (pathname === '/profile' || (mustChangePassword && pathname !== '/account')) router.replace('/account');
+    } else if (mustChangePassword && pathname !== '/profile') router.replace('/profile?doiMatKhau=1');
+  }, [mustChangePassword, pathname, router, user]);
 
   if (pathname === '/login') return <>{children}</>;
   if (!user) return null;
@@ -226,11 +245,13 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     { key: 'proposals', icon: <AuditOutlined />, label: proposalLabel('Đề xuất') },
     { key: 'admin-members', icon: <IdcardOutlined />, label: 'Thành viên & báo cáo' },
     { key: 'profile-approvals', icon: <SafetyCertificateOutlined />, label: profileApprovalLabel },
+    { key: 'account', icon: <LockOutlined />, label: 'Tài khoản & bảo mật' },
   ];
 
   // Trang quản trị mở cho mentor/mentee được giao quyền
   type MenuEntry = { key: string; icon: React.JSX.Element; label: React.ReactNode };
   const scopedMenuItems = ([
+    isWatcher && { key: 'mentoring-watch', icon: <EyeOutlined />, label: 'Theo dõi cặp' },
     isGroupLeader && { key: 'leader', icon: <CrownOutlined />, label: 'Nhóm của tôi' },
     scopes.includes('MENTORING') && { key: 'admin-mentoring', icon: <TeamOutlined />, label: 'Quản lý ghép cặp' },
     !scopes.includes('MENTORING') && scopes.includes('MENTORING_VIEW') && { key: 'admin-mentoring', icon: <EyeOutlined />, label: 'Mentoring (chỉ xem)' },
@@ -295,6 +316,8 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     'learning-dashboard': '/learning-dashboard',
     proposals: '/proposals',
     'profile-approvals': '/profile-approvals',
+    'mentoring-watch': '/mentoring-watch',
+    account: '/account',
     'mentor-learning': '/mentor-learning',
     'mentor-fund': '/mentor-fund',
     leader: '/leader',
@@ -323,7 +346,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <Layout className={`min-h-screen app-shell ${roleTheme}`}>
-      {!isMobile && <Sider className="role-sider" collapsible collapsed={collapsed} onCollapse={(value) => setCollapsed(value)} width={260}>
+      {!menuInDrawer && <Sider className="role-sider" collapsible collapsed={collapsed} onCollapse={(value) => setCollapsed(value)} width={260}>
         <div className={`brand-lockup${collapsed ? ' is-collapsed' : ''}`}>
           <BrandLogo compact={collapsed} />
         </div>
@@ -331,10 +354,10 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         {navigation}
       </Sider>}
 
-      <Layout>
+      <Layout className="min-w-0">
         <Header className="app-header sticky top-0 z-20 px-4 sm:px-6 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
-            {isMobile && <Button aria-label="Mở menu" type="text" size="large" icon={<MenuOutlined />} onClick={() => setDrawerOpen(true)} />}
+            {menuInDrawer && <Button aria-label="Mở menu" type="text" size="large" icon={<MenuOutlined />} onClick={() => setDrawerOpen(true)} />}
             <div className="header-title"><span>{roleLabel}</span><strong>Xin chào, {user.fullName.split(' ').slice(-1)[0]}</strong></div>
           </div>
 

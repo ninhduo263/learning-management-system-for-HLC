@@ -66,6 +66,7 @@ export const MODULE_AUDIENCE = "ModuleAudience";
 export const PROVINCE = "Province";
 export const PROPOSAL = "Proposal";
 export const RECAP_DELEGATION = "RecapDelegation";
+export const MENTORING_WATCH_LIST = "MentoringWatchList";
 export const CATALOG_ITEM = "CatalogItem";
 export const PROFILE_DRAFT = "ProfileDraft";
 export const PROFILE_CHANGE_REQUEST = "ProfileChangeRequest";

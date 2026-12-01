@@ -4,13 +4,12 @@ import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
 import { Module } from "@nestjs/common";
-import { UserImportController } from "./controller/user-import.controller";
 import { UserController } from "./controller/user.controller";
 import { UserImportService } from "./service/user-import.service";
 import { UserService } from "./service/user.service";
 
 @Module({
-    controllers: [UserController, UserImportController],
+    controllers: [UserController],
     providers: [
         UserService,
         UserImportService,

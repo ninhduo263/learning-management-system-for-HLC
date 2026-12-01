@@ -4,6 +4,7 @@ import { ActivityLogService } from "@module/activity-log/activity-log.service";
 import {
     EffectiveModuleAccess,
     GroupAccessService,
+    moduleGroupScope,
 } from "@module/organization/flow/group-access.service";
 import {
     GroupKind,
@@ -174,12 +175,13 @@ export class LearningFlowService {
      * trả về null nếu được phép thao tác trên toàn bộ thành viên module (ALL_MEMBERS).
      */
     private async resolveAllowedMemberIds(
-        allowedMteGroupIds: string[] | null,
+        access: EffectiveModuleAccess,
+        permission: ModulePermission,
     ): Promise<Set<string> | null> {
-        if (allowedMteGroupIds === null) return null;
-        if (!allowedMteGroupIds.length) return new Set<string>();
-        const memberships =
-            await this.groupAccess.currentMemberships(allowedMteGroupIds);
+        const groupIds = moduleGroupScope(access, permission);
+        if (groupIds === null) return null;
+        if (!groupIds.length) return new Set<string>();
+        const memberships = await this.groupAccess.currentMemberships(groupIds);
         return new Set(memberships.map((row) => row.memberId));
     }
 
@@ -275,7 +277,11 @@ export class LearningFlowService {
         const allScopedGroupIds = [
             ...new Set(
                 Object.values(caps.moduleAccess).flatMap(
-                    (a) => a.allowedMteGroupIds ?? [],
+                    (a) =>
+                        moduleGroupScope(
+                            a,
+                            ModulePermission.REVIEW_SUBMISSIONS,
+                        ) ?? [],
                 ),
             ),
         ];
@@ -296,15 +302,23 @@ export class LearningFlowService {
                     ModulePermission.REVIEW_SUBMISSIONS,
                 ),
             );
+            const reviewGroupIds = moduleGroupScope(
+                access,
+                ModulePermission.REVIEW_SUBMISSIONS,
+            );
+            const progressGroupIds = moduleGroupScope(
+                access,
+                ModulePermission.VIEW_MODULE_PROGRESS,
+            );
             let pendingReviews = 0;
             if (canReview) {
-                if (access.allowedMteGroupIds === null) {
+                if (reviewGroupIds === null) {
                     pendingReviews = pendingRows.filter(
                         (r) => r.moduleId === module._id,
                     ).length;
                 } else {
                     const allowedSet = new Set<string>();
-                    for (const gid of access.allowedMteGroupIds) {
+                    for (const gid of reviewGroupIds) {
                         for (const mid of membersByGroup.get(gid) ?? [])
                             allowedSet.add(mid);
                     }
@@ -320,8 +334,10 @@ export class LearningFlowService {
                 isRecapModule: module.code === RECAP_MODULE_CODE,
                 pendingReviews,
                 myPermissions: access?.permissions ?? [],
-                myScope:
-                    access?.allowedMteGroupIds === null
+                myReviewScope:
+                    reviewGroupIds === null ? "ALL_MEMBERS" : "OWN_MTE_GROUPS",
+                myProgressScope:
+                    progressGroupIds === null
                         ? "ALL_MEMBERS"
                         : "OWN_MTE_GROUPS",
             };
@@ -1061,7 +1077,8 @@ export class LearningFlowService {
             ModulePermission.REVIEW_SUBMISSIONS,
         );
         const allowedMembers = await this.resolveAllowedMemberIds(
-            access.allowedMteGroupIds,
+            access,
+            ModulePermission.REVIEW_SUBMISSIONS,
         );
         if (allowedMembers !== null) {
             if (!allowedMembers.size) return [];
@@ -1101,7 +1118,8 @@ export class LearningFlowService {
             ModulePermission.VIEW_MODULE_PROGRESS,
         );
         const allowedMembers = await this.resolveAllowedMemberIds(
-            access.allowedMteGroupIds,
+            access,
+            ModulePermission.VIEW_MODULE_PROGRESS,
         );
         const module = await this.getModule(moduleId);
         const key =
@@ -1174,7 +1192,8 @@ export class LearningFlowService {
             ModulePermission.REVIEW_SUBMISSIONS,
         );
         const allowedMembers = await this.resolveAllowedMemberIds(
-            access.allowedMteGroupIds,
+            access,
+            ModulePermission.REVIEW_SUBMISSIONS,
         );
         if (allowedMembers !== null && !allowedMembers.has(row.memberId)) {
             throw ApiError.Forbidden("error-learning-module-forbidden");
@@ -1297,7 +1316,9 @@ export class LearningFlowService {
                 );
                 await this.activityLog.log(user, {
                     module: "LEARNING",
-                    action: approve ? "SUBMISSION_APPROVE" : "SUBMISSION_REJECT",
+                    action: approve
+                        ? "SUBMISSION_APPROVE"
+                        : "SUBMISSION_REJECT",
                     targetId: id,
                     targetName: submitter?.fullName ?? row.memberId,
                     summary: `${approve ? "Duyệt" : "Trả"} bài nộp module "${module.name}" của ${submitter?.fullName ?? row.memberId} (kỳ ${row.cycleKey})${totalScore !== null ? ` · điểm ${totalScore}/${module.maxScore}` : ""}`,

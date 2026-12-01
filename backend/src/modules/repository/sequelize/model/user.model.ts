@@ -61,4 +61,12 @@ export class UserModel extends Model implements User {
     /** Lần ghi đè mật khẩu gần nhất: mọi phiên đăng nhập cấp trước thời điểm này bị đăng xuất */
     @Column({ type: DataType.DATE, allowNull: true })
     passwordResetAt?: Date;
+
+    /** Super Admin khẩn cấp: chỉ cấp / thu hồi bằng lệnh break-glass trên máy chủ, không có API nào ghi cột này */
+    @Column({ type: DataType.BOOLEAN, allowNull: false, defaultValue: false })
+    isSuperAdmin?: boolean;
+
+    /** Tài khoản bị vô hiệu hóa (giữ nguyên lịch sử): không đăng nhập, không làm mới phiên, không gọi được API */
+    @Column({ type: DataType.DATE, allowNull: true })
+    disabledAt?: Date;
 }

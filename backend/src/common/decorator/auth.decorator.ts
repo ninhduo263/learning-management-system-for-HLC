@@ -39,6 +39,12 @@ export const READ_ONLY_OPERATION_METADATA = "read-only-operation";
 export const ReadOnlyOperation = () =>
     SetMetadata(READ_ONLY_OPERATION_METADATA, true);
 
+export const SUPER_ADMIN_ONLY_METADATA = "super-admin-only";
+
+/** Chỉ Super Admin khẩn cấp (User.isSuperAdmin); Admin vận hành bị từ chối */
+export const SuperAdminOnly = () =>
+    SetMetadata(SUPER_ADMIN_ONLY_METADATA, true);
+
 export const ENABLE_DATA_PARTITION_METADATA = "enable-data-partition";
 export const REQUIRE_DATA_PARTITION_METADATA = "require-data-partition";
 

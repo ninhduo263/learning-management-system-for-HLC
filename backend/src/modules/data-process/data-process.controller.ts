@@ -1,6 +1,7 @@
 import {
     AllowSystemRoles,
     Authorization,
+    SuperAdminOnly,
 } from "@common/decorator/auth.decorator";
 import { SystemRole } from "@module/user/common/constant";
 import { Body, Controller, Post } from "@nestjs/common";
@@ -12,6 +13,7 @@ import { ReplaceDomainUrlDto } from "./dto/replace-domain-url.dto";
 @ApiTags("data-process")
 @Authorization()
 @AllowSystemRoles(SystemRole.ADMIN)
+@SuperAdminOnly()
 export class DataProcessController {
     constructor(private readonly dataProcessService: DataProcessService) {}
 
