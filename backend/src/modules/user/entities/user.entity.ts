@@ -116,6 +116,12 @@ export class User implements BaseEntity {
 
     /** Lần Admin toàn cục ghi đè mật khẩu gần nhất: phiên đăng nhập cấp trước thời điểm này bị đăng xuất */
     passwordResetAt?: Date;
+
+    /** Super Admin khẩn cấp (chỉ cấp bằng lệnh break-glass) */
+    isSuperAdmin?: boolean;
+
+    /** Thời điểm bị vô hiệu hóa */
+    disabledAt?: Date;
 }
 
 export type UserDocument = HydratedDocument<User>;

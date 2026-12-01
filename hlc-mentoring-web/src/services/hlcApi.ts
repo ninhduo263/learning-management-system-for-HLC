@@ -748,7 +748,8 @@ export interface LeaderGroupAccess {
   source?: 'GROUP' | 'BAN' | 'DELEGATION';
 }
 export interface MyAccess {
-  systemRole: string; isSuperAdmin: boolean; scopes: AdminScope[];
+  /** isSuperAdmin = Admin toàn cục (vận hành); isEmergencyAdmin = Super Admin khẩn cấp */
+  systemRole: string; isSuperAdmin: boolean; isEmergencyAdmin?: boolean; scopes: AdminScope[];
   /** Hành động cấp hệ thống: LOCK_PERIOD, EDIT_POINTS, VIEW_PAYOUT, EXPORT_PERSONAL, VIEW_ACTIVITY_LOG */
   actions: string[];
   /** null = mọi module */
@@ -1325,4 +1326,17 @@ export const historyApi = {
   revert: (id: string) => apiJson(`/mentoring/history/batches/${id}/revert`, { method: 'POST' }),
   proxyRecap: (sessionId: string, body: { role: 'MENTOR' | 'MENTEE'; content: string; fileIds?: string[]; submittedAt?: string; reason: string }) =>
     apiJson(`/mentoring/sessions/${sessionId}/recap/proxy`, { method: 'POST', json: body })
+};
+
+// ---------- Tài khoản quản trị (Super Admin khẩn cấp) ----------
+
+export interface AdminAccount { _id: string; username: string; fullname: string | null; email: string; isSuperAdmin: boolean; disabledAt: string | null; mustChangePassword: boolean; passwordChangedAt: string | null }
+export interface SecurityLog { _id: string; action: string; summary: string; actorName: string; createdAt: string }
+export interface TemporaryPassword { username: string; password: string }
+export const adminAccountApi = {
+  list: () => apiJson<AdminAccount[]>('/admin-accounts'),
+  securityLog: () => apiJson<SecurityLog[]>('/admin-accounts/security-log'),
+  create: (body: { username: string; email: string; fullname: string; reason: string }) => apiJson<TemporaryPassword>('/admin-accounts', { method: 'POST', json: body }),
+  resetPassword: (id: string, body: { reason: string; verified: boolean }) => apiJson<TemporaryPassword>(`/admin-accounts/${id}/reset-password`, { method: 'POST', json: body }),
+  setDisabled: (id: string, disabled: boolean, reason: string) => apiJson(`/admin-accounts/${id}/${disabled ? 'disable' : 'enable'}`, { method: 'POST', json: { reason } })
 };

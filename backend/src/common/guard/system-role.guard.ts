@@ -2,6 +2,7 @@ import { RequestAuthData } from "@common/constant/class/request-auth-data";
 import {
     ADMIN_SCOPE_METADATA,
     READ_ONLY_OPERATION_METADATA,
+    SUPER_ADMIN_ONLY_METADATA,
 } from "@common/decorator/auth.decorator";
 import {
     ADMIN_SCOPE_CHECKER,
@@ -55,6 +56,8 @@ export class SystemRoleGuard implements CanActivate {
         if (!(auth instanceof RequestAuthData)) return;
         const user = await auth.getUser();
         if (!user) return;
+        // Tài khoản bị vô hiệu hóa: token đã cấp mất hiệu lực ngay
+        if (user.disabledAt) throw new UnauthorizedException();
         // Admin toàn cục ghi đè mật khẩu: phiên đăng nhập cấp trước lúc ghi đè bị đăng xuất ngay
         // (iat tính theo giây, làm tròn lên để token cấp cùng giây với lúc ghi đè cũng bị chặn)
         const issuedAt = Number(auth.getPayload()?.iat ?? 0);
@@ -91,6 +94,18 @@ export class SystemRoleGuard implements CanActivate {
         await this.assertPasswordChanged(
             context.switchToHttp().getRequest<Request>(),
         );
+        if (
+            this.reflector.getAllAndOverride<boolean>(
+                SUPER_ADMIN_ONLY_METADATA,
+                [context.getHandler(), context.getClass()],
+            )
+        ) {
+            const auth = context.switchToHttp().getRequest<Request>().user;
+            const user =
+                auth instanceof RequestAuthData ? await auth.getUser() : null;
+            if (user?.systemRole !== SystemRole.ADMIN || !user.isSuperAdmin)
+                throw ApiError.Forbidden("error-emergency-admin-only");
+        }
         const systemRoles =
             this.reflector.get<SystemRole[]>(
                 "system-roles",

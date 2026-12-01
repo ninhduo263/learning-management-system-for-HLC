@@ -1,6 +1,6 @@
 import { RequestAuthData } from "@common/constant/class/request-auth-data";
 import { ApiRecordResponse } from "@common/decorator/api.decorator";
-import { ReqUser } from "@common/decorator/auth.decorator";
+import { ReqPayload, ReqUser } from "@common/decorator/auth.decorator";
 import { BaseControllerFactory } from "@config/controller/base-controller-factory";
 import { Body, Controller, Get, Put, Req } from "@nestjs/common";
 
@@ -22,17 +22,14 @@ export class UserController extends BaseControllerFactory<User>(
             enable: false,
         },
         routes: {
-            create: {
-                enable: true,
-                document: {
-                    operator: {
-                        summary: "Create a new User",
-                        description:
-                            "Create a new User record. Throw error if User with the same username existed",
-                    },
-                    response: { description: "Created User data" },
-                },
-            },
+            // Không ghi tài khoản qua CRUD chung (tự nâng quyền, đặt mật khẩu người khác) và không xuất mã băm mật khẩu
+            create: { enable: false },
+            updateById: { enable: false },
+            updateByIds: { enable: false },
+            deleteById: { enable: false },
+            deleteByIds: { enable: false },
+            exportDefinition: { enable: false },
+            exportXlsx: { enable: false },
             upsert: { enable: false },
             getOneOrUpsert: { enable: false },
         },
@@ -63,9 +60,10 @@ export class UserController extends BaseControllerFactory<User>(
     @ApiRecordResponse(User)
     async changePasswordMe(
         @ReqUser() user: User,
+        @ReqPayload("auth") sessionId: string,
         @Body() dto: ChangePasswordDto,
     ) {
-        return this.userService.changePasswordMe(user, dto);
+        return this.userService.changePasswordMe(user, dto, sessionId);
     }
 
     // @Get("test")

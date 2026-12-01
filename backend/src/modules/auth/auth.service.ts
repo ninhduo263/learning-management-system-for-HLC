@@ -6,6 +6,7 @@ import {
     AccessSsoJwtPayload,
     RefreshSsoJwtPayload,
 } from "@module/auth/auth.interface";
+import { ActivityLogService } from "@module/activity-log/activity-log.service";
 import { Auth } from "@module/auth/entities/auth.entity";
 import { AuthRepository } from "@module/auth/repository/auth-repository.interface";
 import { Entity } from "@module/repository";
@@ -42,12 +43,27 @@ export class AuthService extends BaseService<Auth, AuthRepository> {
         private readonly authTransaction: BaseTransaction,
         private readonly configService: ConfigService<Configuration>,
         private readonly jwtService: JwtService,
+        private readonly activityLog: ActivityLogService,
     ) {
         super(authRepository, { transaction: authTransaction });
     }
 
     async login(req: Request, dto: LoginRequestDto): Promise<LoginResponseDto> {
         const user = await this.validatePassword(dto.username, dto.password);
+        if (user.disabledAt) throw ApiError.Unauthorized("error-unauthorized");
+        const reason = dto.reason?.trim();
+        if (user.isSuperAdmin) {
+            if (!reason)
+                throw ApiError.BadRequest("error-emergency-reason-required");
+            await this.activityLog.log(user, {
+                module: "SECURITY",
+                action: "SUPER_ADMIN_LOGIN",
+                targetId: user._id,
+                targetName: user.username,
+                summary: `Super Admin ${user.username} đăng nhập. Lý do: ${reason}`,
+                detail: { ip: req.ip },
+            });
+        }
         const auth = await this.createEmptyAuth(user, {
             ip: req.ip,
             userAgent: req.headers["user-agent"],
@@ -152,6 +168,8 @@ export class AuthService extends BaseService<Auth, AuthRepository> {
         });
         if (auth) {
             const user = await this.userRepository.getById(payload.sub);
+            if (!user || user.disabledAt)
+                throw ApiError.Unauthorized("error-unauthorized");
             const { accessToken, refreshToken } = await this.generateTokens(
                 user,
                 auth,

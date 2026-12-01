@@ -35,6 +35,11 @@ export class AuditLogController extends BaseControllerFactory(
             deleteById: {
                 enable: false,
             },
+            // Nhật ký bất biến: không sửa / xóa hàng loạt
+            updateByIds: { enable: false },
+            deleteByIds: { enable: false },
+            upsert: { enable: false },
+            getOneOrUpsert: { enable: false },
         },
         import: {
             enable: false,

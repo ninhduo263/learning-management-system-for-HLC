@@ -1,6 +1,7 @@
 import {
     AllowSystemRoles,
     Authorization,
+    SuperAdminOnly,
 } from "@common/decorator/auth.decorator";
 import { SystemRole } from "@module/user/common/constant";
 import { Body, Controller, Get, Param, Put } from "@nestjs/common";
@@ -22,6 +23,7 @@ export class SettingController {
     }
 
     @Put("value")
+    @SuperAdminOnly()
     @AllowSystemRoles(SystemRole.ADMIN)
     async setSetting(@Body() dto: SetSettingValue) {
         return this.settingService.setSettingValue(

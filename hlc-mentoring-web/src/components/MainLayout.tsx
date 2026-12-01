@@ -6,6 +6,7 @@ import {
   DashboardOutlined,
   TeamOutlined,
   LogoutOutlined,
+  LockOutlined,
   MenuOutlined,
   UserOutlined,
   CalendarOutlined,
@@ -152,7 +153,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
 
   // Quyền quản trị theo phạm vi (mentee/mentor được giao duyệt quỹ, quản lý module, vai trò cấp ban, ủy quyền...)
   useEffect(() => {
-    if (!user || user.role === 'ADMIN') return;
+    if (!user) return;
     let active = true;
     const refresh = () => loadAccess(true).then((access) => {
       if (!active) return;
@@ -215,8 +216,11 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
 
   // Công tắc "bắt buộc đổi mật khẩu lần đầu" (Admin bật khi lên production): chỉ cho ở trang hồ sơ
   useEffect(() => {
-    if (mustChangePassword && pathname !== '/profile') router.replace('/profile?doiMatKhau=1');
-  }, [mustChangePassword, pathname, router]);
+    // Admin dùng trang Tài khoản & bảo mật; trang Hồ sơ chỉ dành cho thành viên
+    if (user?.role === 'ADMIN') {
+      if (pathname === '/profile' || (mustChangePassword && pathname !== '/account')) router.replace('/account');
+    } else if (mustChangePassword && pathname !== '/profile') router.replace('/profile?doiMatKhau=1');
+  }, [mustChangePassword, pathname, router, user]);
 
   if (pathname === '/login') return <>{children}</>;
   if (!user) return null;
@@ -241,6 +245,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     { key: 'proposals', icon: <AuditOutlined />, label: proposalLabel('Đề xuất') },
     { key: 'admin-members', icon: <IdcardOutlined />, label: 'Thành viên & báo cáo' },
     { key: 'profile-approvals', icon: <SafetyCertificateOutlined />, label: profileApprovalLabel },
+    { key: 'account', icon: <LockOutlined />, label: 'Tài khoản & bảo mật' },
   ];
 
   // Trang quản trị mở cho mentor/mentee được giao quyền
@@ -312,6 +317,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     proposals: '/proposals',
     'profile-approvals': '/profile-approvals',
     'mentoring-watch': '/mentoring-watch',
+    account: '/account',
     'mentor-learning': '/mentor-learning',
     'mentor-fund': '/mentor-fund',
     leader: '/leader',

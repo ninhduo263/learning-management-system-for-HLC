@@ -120,12 +120,12 @@ export default (): Configuration => {
         address: getEnv("SERVER_ADDRESS", `http://localhost:${serverPort}`),
         port: serverPort,
         documentPath: getEnv("SERVER_DOCUMENT_PATH", "api"),
-        defaultAdminUsername: getEnv("SERVER_DEFAULT_ADMIN_PASSWORD", "admin"),
+        defaultAdminUsername: getEnv("SERVER_DEFAULT_ADMIN_USERNAME", "admin"),
         microserviceDocumentPath: getEnv(
             "SERVER_MICROSERVICE_DOCUMENT_PATH",
             "microservice/api",
         ),
-        defaultAdminPassword: getEnv("SERVER_DEFAULT_ADMIN_PASSWORD", "admin"),
+        defaultAdminPassword: getEnv("SERVER_DEFAULT_ADMIN_PASSWORD"),
         defaultFileStorage: getEnv(
             "SEVER_DEFAULT_FILE_STORAGE",
             "Database",

@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, App, Button, Card, Form, Input, Modal, Select, Switch, Table, Tag, Typography } from 'antd';
 import { errorMessage } from '@/lib/api';
+import { useAccess } from '@/lib/useAccess';
 import CatalogManager from '@/components/CatalogManager';
 import { provinceApi, systemConfigApi, type Province, type SystemConfig } from '@/services/hlcApi';
 
 /** Công tắc cấu hình (Admin toàn cục) và danh mục 34 tỉnh, thành phố */
 export default function SystemConfigPanel() {
   const { message } = App.useApp();
+  const emergency = Boolean(useAccess()?.isEmergencyAdmin);
   const [config, setConfig] = useState<SystemConfig | null>(null);
   const [provinces, setProvinces] = useState<Province[]>([]);
   const [editing, setEditing] = useState<Province | 'new' | null>(null);
@@ -44,16 +46,17 @@ export default function SystemConfigPanel() {
     <div className="space-y-4">
       <Card size="small" title="Công tắc cấu hình">
         <div className="space-y-3">
+          {!emergency && <Alert type="info" showIcon title="Chỉ Super Admin khẩn cấp đổi được cấu hình bảo mật" />}
           <div className="flex items-start gap-3">
-            <Switch checked={config?.forcePasswordChangeOnFirstLogin} onChange={(value) => toggle('forcePasswordChangeOnFirstLogin', value)} />
+            <Switch disabled={!emergency} checked={config?.forcePasswordChangeOnFirstLogin} onChange={(value) => toggle('forcePasswordChangeOnFirstLogin', value)} />
             <div><strong>Bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên</strong><div className="text-xs text-gray-500">Tạm tắt trong giai đoạn thử nghiệm; bật khi lên môi trường chính thức. Tài khoản chưa tự đổi mật khẩu lần nào phải đổi trước khi dùng chức năng khác.</div></div>
           </div>
           <div className="flex items-start gap-3">
-            <Switch checked={config?.memberCanEditProfileUrl} onChange={(value) => toggle('memberCanEditProfileUrl', value)} />
+            <Switch disabled={!emergency} checked={config?.memberCanEditProfileUrl} onChange={(value) => toggle('memberCanEditProfileUrl', value)} />
             <div><strong>MTE / MTO tự sửa link profile</strong><div className="text-xs text-gray-500">Tạm thời tắt: chỉ Admin sửa link profile (có nhật ký). Bật để mở lại quyền tự sửa.</div></div>
           </div>
           <div className="flex items-start gap-3">
-            <Switch checked={config?.allowUnlockPaidPeriod} onChange={(value) => toggle('allowUnlockPaidPeriod', value)} />
+            <Switch disabled={!emergency} checked={config?.allowUnlockPaidPeriod} onChange={(value) => toggle('allowUnlockPaidPeriod', value)} />
             <div><strong>Cho mở khóa kỳ phụ cấp đã xác nhận đã chi (giai đoạn thử nghiệm)</strong><div className="text-xs text-gray-500">Bật: Admin toàn cục mở khóa được mọi kỳ để sửa rồi chốt lại (luôn bắt buộc lý do, có nhật ký); khoản chi đã ghi sổ quỹ giữ nguyên, chênh lệch ghi bằng bù tháng sau. Tắt khi lên production: chỉ mở khóa kỳ chưa chi.</div></div>
           </div>
         </div>

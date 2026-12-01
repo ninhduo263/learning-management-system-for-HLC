@@ -24,6 +24,10 @@ import { SettingKey } from "@module/setting/common/constant";
 import { SettingService } from "@module/setting/setting.service";
 import { CreateUserDto } from "@module/user/dto/create-user.dto";
 import { UserRepository } from "@module/user/repository/user-repository.interface";
+import { ActivityLogService } from "@module/activity-log/activity-log.service";
+import { AuthModel } from "@module/repository/sequelize/model/auth.model";
+import { InjectModel } from "@nestjs/sequelize";
+import { Op } from "sequelize";
 import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import bcrypt from "bcryptjs";
@@ -43,6 +47,9 @@ export class UserService
         private readonly configService: ConfigService<Configuration>,
         @InjectTransaction()
         private readonly userTransaction: BaseTransaction,
+        @InjectModel(AuthModel)
+        private readonly authModel: typeof AuthModel,
+        private readonly activityLog: ActivityLogService,
     ) {
         super(userRepository, {
             notFoundCode: "error-user-not-found",
@@ -75,7 +82,12 @@ export class UserService
                 this.configService.get("server", {
                     infer: true,
                 });
+            if (!defaultAdminPassword)
+                throw new Error(
+                    "Cần đặt SERVER_DEFAULT_ADMIN_PASSWORD trước lần khởi động đầu tiên",
+                );
             await this.userRepository.create({
+                mustChangePassword: true,
                 username: defaultAdminUsername,
                 email: "admin@administrator.com",
                 password: await createUserPassword(defaultAdminPassword),
@@ -180,7 +192,11 @@ export class UserService
         }
     }
 
-    async changePasswordMe(user: User, dto: ChangePasswordDto) {
+    async changePasswordMe(
+        user: User,
+        dto: ChangePasswordDto,
+        sessionId?: string,
+    ) {
         const correctOldPassword = await this.comparePassword(
             user,
             dto.oldPass,
@@ -205,6 +221,20 @@ export class UserService
             passwordChangedAt: new Date(),
             // Đã tự đổi sau khi bị Admin ghi đè: bỏ cờ bắt buộc đổi
             mustChangePassword: false,
+        });
+        // Thu hồi các phiên khác (giữ phiên đang dùng)
+        await this.authModel.destroy({
+            where: {
+                user: user._id,
+                ...(sessionId && { _id: { [Op.ne]: sessionId } }),
+            },
+        });
+        await this.activityLog.log(user, {
+            module: "SECURITY",
+            action: "PASSWORD_CHANGE",
+            targetId: user._id,
+            targetName: user.username,
+            summary: `${user.username} tự đổi mật khẩu`,
         });
         return this.omitPassword(res);
     }
