@@ -506,7 +506,9 @@ export interface LearningModule {
   /** Quyền thực tế của người đang đăng nhập trên module này */
   myPermissions?: ModulePermissionCode[];
   /** Phạm vi dữ liệu thực tế của người đang đăng nhập trên module này */
-  myScope?: ModuleDataScope;
+  /** Phạm vi của quyền Duyệt & chấm bài / Xem tiến độ (2 quyền có thể khác phạm vi) */
+  myReviewScope?: ModuleDataScope;
+  myProgressScope?: ModuleDataScope;
 }
 
 export type ModulePermissionCode =
@@ -528,8 +530,8 @@ export interface ModuleRoleGrant {
 export interface EffectiveModuleAccess {
   moduleId: string;
   permissions: ModulePermissionCode[];
-  /** null = toàn bộ thành viên module; string[] = danh sách groupId nhóm MTE được phép xem/chấm */
-  allowedMteGroupIds: string[] | null;
+  /** Phạm vi của từng quyền: null = toàn bộ thành viên module; string[] = các groupId nhóm MTE được phép */
+  groupIdsByPermission: Partial<Record<ModulePermissionCode, string[] | null>>;
   delegatedReviewByGroup?: Record<string, { memberId: string; name: string }>;
 }
 

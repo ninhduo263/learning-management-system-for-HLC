@@ -17,6 +17,7 @@ import {
 import {
     KIND_ROLE_CODES,
     effectiveModuleGrantsOfPosition,
+    moduleRoleConfigOf,
 } from "./group-access.service";
 import { GroupKindConfigModel } from "../models/group-kind-config.model";
 import { MemberPositionModel } from "../models/member-position.model";
@@ -91,7 +92,9 @@ export class RoleService {
             item.deputy,
         ]);
         return rows.map((row) => {
-            const modulePermissions = effectiveModuleGrantsOfPosition(row);
+            const modulePermissions = row.moduleId
+                ? [{ moduleId: row.moduleId, ...moduleRoleConfigOf(row) }]
+                : effectiveModuleGrantsOfPosition(row);
             const linkedModule = row.moduleId
                 ? (moduleMap.get(row.moduleId) ?? null)
                 : null;
@@ -141,7 +144,8 @@ export class RoleService {
                     ),
                 ),
             ] as ModulePermission[];
-            if (!perms.length) continue;
+            // Chức vụ gắn với module: giữ dòng cấu hình (kèm phạm vi) kể cả khi tắt hết quyền con
+            if (!perms.length && !lockedModuleId) continue;
             const scope =
                 forcedScope ??
                 (item.scope === "OWN_MTE_GROUPS"
@@ -184,8 +188,11 @@ export class RoleService {
                           item !== "SCORE_RECAP"),
             ),
             scopeKinds: isBan ? (dto.scopeKinds ?? []) : [],
-            allowancePoints: dto.allowancePoints ?? existing?.allowancePoints ?? 0,
-            bonusPoints: isBan ? 0 : (dto.bonusPoints ?? existing?.bonusPoints ?? 0),
+            allowancePoints:
+                dto.allowancePoints ?? existing?.allowancePoints ?? 0,
+            bonusPoints: isBan
+                ? 0
+                : (dto.bonusPoints ?? existing?.bonusPoints ?? 0),
             adminScope: isModuleRole
                 ? AdminScope.LEARNING_MODULE
                 : isBan

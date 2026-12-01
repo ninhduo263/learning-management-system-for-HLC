@@ -13,6 +13,7 @@ import {
 import {
     GroupAccessService,
     effectiveModuleGrantsOfPosition,
+    moduleRoleConfigOf,
 } from "@module/organization/flow/group-access.service";
 import { DepartmentModel } from "@module/organization/models/department.model";
 import { MemberPositionModel } from "@module/organization/models/member-position.model";
@@ -116,14 +117,15 @@ export class ModuleAdminService {
         perms: ModulePermission[] | undefined,
         fallback: ModulePermission[],
     ): ModulePermission[] {
-        const valid = [
+        // Không gửi = giữ nguyên; gửi mảng rỗng = chủ động tắt hết quyền con
+        if (!perms) return [...fallback];
+        return [
             ...new Set(
-                (perms ?? []).filter((p) =>
+                perms.filter((p) =>
                     MODULE_PERMISSIONS.includes(p as ModulePermission),
                 ),
             ),
         ] as ModulePermission[];
-        return valid.length ? valid : [...fallback];
     }
 
     private async ensureFullPosition(
@@ -134,13 +136,11 @@ export class ModuleAdminService {
         const perms = this.sanitizePerms(
             permissions,
             fullPos
-                ? (effectiveModuleGrantsOfPosition(fullPos)[0]?.permissions ??
-                      DEFAULT_FULL_MODULE_PERMISSIONS)
+                ? moduleRoleConfigOf(fullPos).permissions
                 : DEFAULT_FULL_MODULE_PERMISSIONS,
         );
         const currentScope = fullPos
-            ? (effectiveModuleGrantsOfPosition(fullPos)[0]?.scope ??
-              "ALL_MEMBERS")
+            ? moduleRoleConfigOf(fullPos).scope
             : "ALL_MEMBERS";
         if (fullPos) {
             await fullPos.update({
@@ -184,8 +184,7 @@ export class ModuleAdminService {
         const perms = this.sanitizePerms(
             permissions,
             groupPos
-                ? (effectiveModuleGrantsOfPosition(groupPos)[0]?.permissions ??
-                      DEFAULT_GROUP_MODULE_PERMISSIONS)
+                ? moduleRoleConfigOf(groupPos, "OWN_MTE_GROUPS").permissions
                 : DEFAULT_GROUP_MODULE_PERMISSIONS,
         );
         if (groupPos) {
@@ -280,10 +279,7 @@ export class ModuleAdminService {
             const moduleId = pos?.moduleId;
             const member = members.get(row.memberId);
             if (!pos || !moduleId || !member) continue;
-            const grant = effectiveModuleGrantsOfPosition(pos)[0];
-            const scope = grant?.scope ?? "ALL_MEMBERS";
-            const permissions =
-                grant?.permissions ?? DEFAULT_FULL_MODULE_PERMISSIONS;
+            const { permissions, scope } = moduleRoleConfigOf(pos);
             const list = result.get(moduleId) ?? [];
             const existing = list.find((item) => item._id === member._id);
             if (!existing) {
@@ -349,9 +345,10 @@ export class ModuleAdminService {
                     perms: [...fallbackPerms],
                     scope: fallbackScope,
                 };
-            const grant = effectiveModuleGrantsOfPosition(pos)[0];
-            const perms = grant?.permissions ?? [...fallbackPerms];
-            const scope = grant?.scope ?? fallbackScope;
+            const { permissions: perms, scope } = moduleRoleConfigOf(
+                pos,
+                fallbackScope,
+            );
             const rows = await this.memberPositionModel.findAll({
                 where: {
                     positionId: pos._id,

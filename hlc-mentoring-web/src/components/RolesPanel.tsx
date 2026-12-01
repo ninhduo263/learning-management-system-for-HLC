@@ -89,7 +89,7 @@ function useRoleFilter(roles: RoleView[]) {
 const WRAP = '!m-0 !h-auto !max-w-full !whitespace-normal !break-words';
 
 function renderPermissionTags(role: RoleView, moduleMap: Map<string, string>) {
-  const modGrants = role.modulePermissions ?? [];
+  const modGrants = (role.modulePermissions ?? []).filter((grant) => grant.permissions.length > 0);
   return (
     <div className="flex min-w-0 flex-wrap gap-1">
       {role.appliesTo !== 'BAN' && <Tag className={WRAP} color="cyan">Trong nhóm của mình</Tag>}
@@ -185,13 +185,12 @@ export default function RolesPanel() {
       const { globalPermissions, singleModuleScope, singleModulePerms, modulePermissions, ...rest } = values;
       let finalModulePerms: ModuleRoleGrant[] | undefined = modulePermissions;
       if (isEditingModuleRole && editing.moduleId) {
-        finalModulePerms = singleModulePerms?.length
-          ? [{
-              moduleId: editing.moduleId,
-              permissions: singleModulePerms,
-              scope: singleModuleScope ?? 'ALL_MEMBERS'
-            }]
-          : [];
+        // Bỏ chọn hết = tắt mọi quyền con (vẫn giữ phạm vi đã chọn)
+        finalModulePerms = [{
+          moduleId: editing.moduleId,
+          permissions: singleModulePerms ?? [],
+          scope: singleModuleScope ?? 'ALL_MEMBERS'
+        }];
       } else if (rest.appliesTo === 'FUND') {
         finalModulePerms = [];
       } else if (Array.isArray(modulePermissions)) {
