@@ -9,6 +9,7 @@ import PairSuggestModal from '@/components/PairSuggestModal';
 import { useAccess } from '@/lib/useAccess';
 import RecapGradingPanel from '@/components/RecapGradingPanel';
 import RecapDelegationPanel from '@/components/RecapDelegationPanel';
+import WatchListPanel from '@/components/WatchListPanel';
 import ProposalModal, { type ProposalPreset } from '@/components/ProposalModal';
 import HistoryImportPanel from '@/components/HistoryImportPanel';
 import ProxyRecapModal from '@/components/ProxyRecapModal';
@@ -495,6 +496,14 @@ function QuarterPanel({ quarterCode, kind, canManage }: { quarterCode: string; k
           title={<span className="font-semibold">Ủy quyền duyệt hộ / nộp hộ recap MTO</span>}
         >
           <RecapDelegationPanel sessions={sessions} />
+        </Card>
+      )}
+      {kind === 'current' && !readOnly && (
+        <Card
+          className="overflow-hidden !rounded-xl !border-slate-200"
+          title={<span className="font-semibold">Chỉ định theo dõi cặp mentoring</span>}
+        >
+          <WatchListPanel sessions={sessions} />
         </Card>
       )}
       <ProposalModal open={Boolean(proposal)} allowed={canPropose} preset={proposal ?? undefined} onClose={() => setProposal(null)} onDone={() => setProposal(null)} />

@@ -31,6 +31,7 @@ import { proposalApi, type AdminScope } from '@/services/hlcApi';
 import { loadAccess } from '@/lib/useAccess';
 import { confirmLeave } from '@/lib/unsavedGuard';
 import { profileApprovalApi } from '@/services/hlcApi';
+import { mentoringWatchApi } from '@/services/mentoringApi';
 
 const { Header, Sider, Content } = Layout;
 
@@ -62,6 +63,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const [actions, setActions] = useState<string[]>([]);
   const [canViewLearningAvg, setCanViewLearningAvg] = useState(false);
   const [proposalAbility, setProposalAbility] = useState({ canPropose: 0, canDecide: 0, pending: 0 });
+  const [isWatcher, setIsWatcher] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const { message, modal } = App.useApp();
   const [canApproveProfile, setCanApproveProfile] = useState(false);
@@ -98,6 +100,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
       setIsGroupLeader(false);
       setActions([]);
       setCanViewLearningAvg(false);
+      setIsWatcher(false);
       setProposalAbility({ canPropose: 0, canDecide: 0, pending: 0 });
       setMustChangePassword(false);
       setCanApproveProfile(false);
@@ -198,6 +201,16 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('hlc-proposal-change', refresh); window.removeEventListener('hlc-access-change', refresh); };
   }, [user]);
 
+  // Được chỉ định theo dõi cặp mentoring: hiện menu khi còn danh sách hiệu lực (gỡ tên / kết thúc thì ẩn)
+  useEffect(() => {
+    if (!user || user.role === 'ADMIN') return;
+    let active = true;
+    const refresh = () => mentoringWatchApi.mine().then((rows) => { if (active) setIsWatcher(rows.length > 0); }).catch(() => undefined);
+    void refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [user]);
+
   // Công tắc "bắt buộc đổi mật khẩu lần đầu" (Admin bật khi lên production): chỉ cho ở trang hồ sơ
   useEffect(() => {
     if (mustChangePassword && pathname !== '/profile') router.replace('/profile?doiMatKhau=1');
@@ -231,6 +244,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   // Trang quản trị mở cho mentor/mentee được giao quyền
   type MenuEntry = { key: string; icon: React.JSX.Element; label: React.ReactNode };
   const scopedMenuItems = ([
+    isWatcher && { key: 'mentoring-watch', icon: <EyeOutlined />, label: 'Theo dõi cặp' },
     isGroupLeader && { key: 'leader', icon: <CrownOutlined />, label: 'Nhóm của tôi' },
     scopes.includes('MENTORING') && { key: 'admin-mentoring', icon: <TeamOutlined />, label: 'Quản lý ghép cặp' },
     !scopes.includes('MENTORING') && scopes.includes('MENTORING_VIEW') && { key: 'admin-mentoring', icon: <EyeOutlined />, label: 'Mentoring (chỉ xem)' },
@@ -295,6 +309,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     'learning-dashboard': '/learning-dashboard',
     proposals: '/proposals',
     'profile-approvals': '/profile-approvals',
+    'mentoring-watch': '/mentoring-watch',
     'mentor-learning': '/mentor-learning',
     'mentor-fund': '/mentor-fund',
     leader: '/leader',
