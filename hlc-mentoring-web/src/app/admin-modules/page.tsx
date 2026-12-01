@@ -209,7 +209,7 @@ export default function AdminModulesPage() {
   const makeModuleSelect = (pool: LearningModule[], scopeKey: 'myReviewScope' | 'myProgressScope') => (
     <Space wrap>
       <Select
-        className="min-w-64"
+        className="w-64 max-w-full"
         value={pool.some((m) => m._id === activeModuleId) ? activeModuleId : pool[0]?._id}
         onChange={setModuleId}
         placeholder="Chọn module"

@@ -78,6 +78,8 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const pathname = usePathname();
   const screens = useBreakpoint();
   const isMobile = screens.xs === true;
+  /** Điện thoại và máy tính bảng: menu nằm trong ngăn kéo, nhường chỗ cho nội dung */
+  const menuInDrawer = screens.lg === false;
   const isMockDateEnabled = mockDate !== null;
 
   useEffect(() => {
@@ -338,7 +340,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <Layout className={`min-h-screen app-shell ${roleTheme}`}>
-      {!isMobile && <Sider className="role-sider" collapsible collapsed={collapsed} onCollapse={(value) => setCollapsed(value)} width={260}>
+      {!menuInDrawer && <Sider className="role-sider" collapsible collapsed={collapsed} onCollapse={(value) => setCollapsed(value)} width={260}>
         <div className={`brand-lockup${collapsed ? ' is-collapsed' : ''}`}>
           <BrandLogo compact={collapsed} />
         </div>
@@ -346,10 +348,10 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         {navigation}
       </Sider>}
 
-      <Layout>
+      <Layout className="min-w-0">
         <Header className="app-header sticky top-0 z-20 px-4 sm:px-6 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
-            {isMobile && <Button aria-label="Mở menu" type="text" size="large" icon={<MenuOutlined />} onClick={() => setDrawerOpen(true)} />}
+            {menuInDrawer && <Button aria-label="Mở menu" type="text" size="large" icon={<MenuOutlined />} onClick={() => setDrawerOpen(true)} />}
             <div className="header-title"><span>{roleLabel}</span><strong>Xin chào, {user.fullName.split(' ').slice(-1)[0]}</strong></div>
           </div>
 

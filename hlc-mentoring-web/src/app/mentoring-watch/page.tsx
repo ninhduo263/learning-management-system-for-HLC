@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { App, Button, Card, Empty, Select, Space, Spin, Typography } from 'antd';
+import { App, Button, Card, Empty, Select, Spin, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import WatchBoardView from '@/components/WatchBoardView';
 import { errorMessage } from '@/lib/api';
@@ -45,10 +45,10 @@ export default function MentoringWatchPage() {
       <Card>
         {loading ? <div className="flex justify-center py-10"><Spin /></div> : !board ? <Empty description="Bạn chưa được chỉ định theo dõi cặp nào" /> : (
           <div className="space-y-4">
-            <Space wrap>
-              <Select className="min-w-64" value={board._id} onChange={setSelected} options={lists.map((item) => ({ value: item._id, label: item.name }))} />
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Select className="w-full min-w-0 sm:!w-96" value={board._id} onChange={setSelected} options={lists.map((item) => ({ value: item._id, label: item.name }))} />
               <Button icon={<ReloadOutlined />} onClick={() => void load()}>Tải lại</Button>
-            </Space>
+            </div>
             <WatchBoardView board={board} />
           </div>
         )}
