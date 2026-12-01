@@ -2,6 +2,7 @@ import { ModuleAudienceDto } from "./dto/module-audience.dto";
 import { ModuleAdminsDto } from "./dto/module-admins.dto";
 import { ModuleAdminService } from "./module-admin.service";
 import { ModuleAudienceService } from "./module-audience.service";
+import { ModulePermission } from "@module/organization/common/constant";
 import {
     AllowAdminScope,
     AllowSystemRoles,
@@ -134,16 +135,16 @@ export class LearningFlowController {
         return this.audience.get(id);
     }
 
-    /** Người giữ chức vụ "Admin module <tên>" của module */
+    /** Cấu hình người giữ chức vụ & quyền con động trên module */
     @Get("modules/:id/admins")
     @AllowSystemRoles(SystemRole.ADMIN)
     @AllowAdminScope(AdminScope.LEARNING_MODULE)
     async getModuleAdmins(@ReqUser() user: User, @Param("id") id: string) {
         await this.flowService.assertCanManage(user, id);
-        return this.moduleAdmins.list(id);
+        return this.moduleAdmins.getConfig(id);
     }
 
-    /** Chỉ Admin toàn cục và Trưởng ban Học tập chỉ định admin module nhỏ (admin module nhỏ không tự đổi) */
+    /** Chỉ Admin toàn cục và Trưởng ban Học tập chỉ định admin module nhỏ */
     @Put("modules/:id/admins")
     @AllowSystemRoles(SystemRole.ADMIN)
     @AllowAdminScope(AdminScope.LEARNING)
@@ -152,7 +153,7 @@ export class LearningFlowController {
         @Param("id") id: string,
         @Body() dto: ModuleAdminsDto,
     ) {
-        return this.moduleAdmins.save(user, id, dto.memberIds);
+        return this.moduleAdmins.save(user, id, dto);
     }
 
     @Put("modules/:id/audience")
@@ -163,7 +164,11 @@ export class LearningFlowController {
         @Param("id") id: string,
         @Body() dto: ModuleAudienceDto,
     ) {
-        await this.flowService.assertCanConfigure(user, id);
+        await this.flowService.assertModulePermission(
+            user,
+            id,
+            ModulePermission.MANAGE_AUDIENCE,
+        );
         return this.audience.save(user, id, dto);
     }
 
@@ -213,7 +218,8 @@ export class LearningFlowController {
     @Get("library/export.xlsx")
     @AllowSystemRoles(SystemRole.ADMIN)
     @AllowAdminScope(AdminScope.LEARNING_MODULE)
-    async exportLibrary(@Res() res: Response) {
+    async exportLibrary(@ReqUser() user: User, @Res() res: Response) {
+        await this.flowService.assertCanManageLibrary(user);
         const { fileName, buffer } = await this.libraryExcel.export();
         res.setHeader(
             "Content-Type",
@@ -233,11 +239,12 @@ export class LearningFlowController {
     @UseInterceptors(
         FileInterceptor("file", { limits: { fileSize: 5 * 1024 * 1024 } }),
     )
-    importLibrary(
+    async importLibrary(
         @ReqUser() user: User,
         @UploadedFile() file: Express.Multer.File,
         @Query("dryRun") dryRun?: string,
     ) {
+        await this.flowService.assertCanManageLibrary(user);
         if (!file?.buffer?.length)
             throw ApiError.BadRequest("error-import-file-invalid");
         return this.libraryExcel.import(file.buffer, user, dryRun === "true");
@@ -246,32 +253,45 @@ export class LearningFlowController {
     @Get("library/all")
     @AllowSystemRoles(SystemRole.ADMIN)
     @AllowAdminScope(AdminScope.LEARNING_MODULE)
-    listAllLibrary(@Query("type") type?: string) {
+    async listAllLibrary(
+        @ReqUser() user: User,
+        @Query("type") type?: string,
+    ) {
+        await this.flowService.assertCanManageLibrary(user);
         return this.flowService.listLibrary(type, true);
     }
 
     @Post("library")
     @AllowSystemRoles(SystemRole.ADMIN)
     @AllowAdminScope(AdminScope.LEARNING_MODULE)
-    createLibraryItem(@ReqUser() user: User, @Body() dto: LibraryItemDto) {
+    async createLibraryItem(
+        @ReqUser() user: User,
+        @Body() dto: LibraryItemDto,
+    ) {
+        await this.flowService.assertCanManageLibrary(user);
         return this.flowService.saveLibraryItem(user, dto);
     }
 
     @Put("library/:id")
     @AllowSystemRoles(SystemRole.ADMIN)
     @AllowAdminScope(AdminScope.LEARNING_MODULE)
-    updateLibraryItem(
+    async updateLibraryItem(
         @ReqUser() user: User,
         @Param("id") id: string,
         @Body() dto: LibraryItemDto,
     ) {
+        await this.flowService.assertCanManageLibrary(user);
         return this.flowService.saveLibraryItem(user, dto, id);
     }
 
     @Delete("library/:id")
     @AllowSystemRoles(SystemRole.ADMIN)
     @AllowAdminScope(AdminScope.LEARNING_MODULE)
-    removeLibraryItem(@Param("id") id: string) {
+    async removeLibraryItem(
+        @ReqUser() user: User,
+        @Param("id") id: string,
+    ) {
+        await this.flowService.assertCanManageLibrary(user);
         return this.flowService.removeLibraryItem(id);
     }
 }

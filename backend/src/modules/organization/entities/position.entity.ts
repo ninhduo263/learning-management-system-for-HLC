@@ -72,4 +72,13 @@ export class Position implements BaseEntity {
     @IsOptional()
     @EntityDefinition.field({ label: "Phạm vi loại nhóm" })
     scopeKinds?: string[];
+
+    @IsArray()
+    @IsOptional()
+    @EntityDefinition.field({ label: "Quyền quản lý module động" })
+    modulePermissions?: {
+        moduleId: string;
+        permissions: string[];
+        scope: "ALL_MEMBERS" | "OWN_MTE_GROUPS";
+    }[];
 }

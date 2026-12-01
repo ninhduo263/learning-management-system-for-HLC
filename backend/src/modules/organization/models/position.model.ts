@@ -59,4 +59,12 @@ export class PositionModel extends Model implements Position {
     /** Vai trò cấp ban: quyền theo nhóm áp dụng cho MỌI nhóm của các loại này (MENTEE, FUND) */
     @Column({ type: DataType.JSONB, allowNull: true })
     scopeKinds?: string[];
+
+    /** Quyền quản lý module học tập động (từng module hoặc '*' = mọi module, kèm phạm vi nhóm MTE / toàn cục) */
+    @Column({ type: DataType.JSONB, allowNull: true })
+    modulePermissions?: {
+        moduleId: string;
+        permissions: string[];
+        scope: "ALL_MEMBERS" | "OWN_MTE_GROUPS";
+    }[];
 }

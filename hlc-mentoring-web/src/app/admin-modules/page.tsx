@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, App, Button, Card, Divider, Empty, Form, Input, InputNumber, Modal, Popconfirm, Progress, Radio, Select, Space, Switch, Table, Tabs, Tag, Typography, Upload
+  Alert, App, Button, Card, Checkbox, Divider, Empty, Form, Input, InputNumber, Modal, Popconfirm, Progress, Radio, Select, Space, Switch, Table, Tabs, Tag, Typography, Upload
 } from 'antd';
 import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import ModuleAudienceModal from '@/components/ModuleAudienceModal';
@@ -13,8 +13,31 @@ import PhoneLink from '@/components/PhoneLink';
 import { errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/services/mentoringApi';
 import {
-  CYCLE_LABEL, FIELD_TYPE_LABEL, GROUP_KIND_LABEL, SUBMISSION_STATUS_COLOR, SUBMISSION_STATUS_LABEL, accessApi, departmentApi, learningApi, memberDirectoryApi, points,
-  type Department, type DirectoryMember, type GroupKind, type LearningModule, type LibraryImportResult, type LibraryItem, type ModuleConfigInput, type ModuleProgress, type SubmissionView
+  CYCLE_LABEL,
+  DEFAULT_FULL_MODULE_PERMISSIONS,
+  DEFAULT_GROUP_MODULE_PERMISSIONS,
+  FIELD_TYPE_LABEL,
+  GROUP_KIND_LABEL,
+  MODULE_PERMISSIONS,
+  MODULE_PERMISSION_LABEL,
+  SUBMISSION_STATUS_COLOR,
+  SUBMISSION_STATUS_LABEL,
+  accessApi,
+  departmentApi,
+  learningApi,
+  memberDirectoryApi,
+  points,
+  type Department,
+  type DirectoryMember,
+  type GroupKind,
+  type LearningModule,
+  type LibraryImportResult,
+  type LibraryItem,
+  type ModuleConfigInput,
+  type ModulePermissionCode,
+  type ModuleProgress,
+  type MyAccess,
+  type SubmissionView
 } from '@/services/hlcApi';
 
 const TARGET_LABEL = { MENTEE: 'Mentee', MENTOR: 'Mentor', ALL: 'Tất cả' };
@@ -22,16 +45,14 @@ const TARGET_LABEL = { MENTEE: 'Mentee', MENTOR: 'Mentor', ALL: 'Tất cả' };
 export default function AdminModulesPage() {
   const { message } = App.useApp();
   const [modules, setModules] = useState<LearningModule[]>([]);
+  const [access, setAccess] = useState<MyAccess | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [canCreate, setCanCreate] = useState(false);
-  // Module được cấu hình (sửa, gán đối tượng): Trưởng ban Học tập / Admin: tất cả; Admin module nhỏ: module của mình; Trưởng ban MTE: không
-  const [configurableIds, setConfigurableIds] = useState<string[]>([]);
   const [audienceOf, setAudienceOf] = useState<LearningModule | null>(null);
   const [adminsOf, setAdminsOf] = useState<LearningModule | null>(null);
   const [directory, setDirectory] = useState<DirectoryMember[]>([]);
   const [directoryGroups, setDirectoryGroups] = useState<{ _id: string; name: string; groupKind: GroupKind }[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('review');
+  const [tab, setTab] = useState('');
   const [moduleId, setModuleId] = useState<string>('');
   const [editing, setEditing] = useState<LearningModule | 'new' | null>(null);
   const [saving, setSaving] = useState(false);
@@ -41,14 +62,15 @@ export default function AdminModulesPage() {
 
   const load = useCallback(async () => {
     try {
-      const [list, access] = await Promise.all([learningApi.modules(), accessApi.mine()]);
+      const [list, myAccess] = await Promise.all([learningApi.modules(), accessApi.mine()]);
       setModules(list);
-      const configureAll = access.isSuperAdmin || access.writeScopes.includes('LEARNING');
-      setCanCreate(configureAll);
-      setConfigurableIds(configureAll ? list.map((item) => item._id) : Array.isArray(access.moduleIds) ? access.moduleIds : []);
-      setModuleId((current) => current || list.find((item) => item.pendingReviews)?._id || list[0]?._id || '');
-      if (access.isSuperAdmin) setDepartments(await departmentApi.many());
-      if (access.isSuperAdmin || access.scopes.includes('LEARNING')) {
+      setAccess(myAccess);
+      setModuleId((current) => {
+        if (current && list.some((m) => m._id === current)) return current;
+        return list.find((item) => item.pendingReviews)?.['_id'] || list[0]?._id || '';
+      });
+      if (myAccess.isSuperAdmin) setDepartments(await departmentApi.many());
+      if (myAccess.isSuperAdmin || myAccess.canCreateModule || myAccess.scopes.includes('LEARNING')) {
         const [people, groups] = await Promise.all([memberDirectoryApi.list(), memberDirectoryApi.groups()]);
         setDirectory(people.filter((item) => item.status === 'ACTIVE'));
         setDirectoryGroups(groups);
@@ -66,22 +88,92 @@ export default function AdminModulesPage() {
     return () => { active = false; };
   }, [load]);
 
+  const canCreate = Boolean(access?.isSuperAdmin || access?.canCreateModule || access?.writeScopes.includes('LEARNING'));
+  const canManageLibrary = Boolean(access?.isSuperAdmin || access?.canManageLibrary || access?.writeScopes.includes('LEARNING'));
+
+  const permsOf = useCallback(
+    (mod?: LearningModule | null): ModulePermissionCode[] => {
+      if (!mod) return [];
+      if (access?.isSuperAdmin || access?.writeScopes.includes('LEARNING')) return MODULE_PERMISSIONS;
+      return mod.myPermissions ?? access?.moduleAccess?.[mod._id]?.permissions ?? [];
+    },
+    [access]
+  );
+
+  const reviewableModules = useMemo(
+    () => modules.filter((m) => permsOf(m).includes('REVIEW_SUBMISSIONS')),
+    [modules, permsOf]
+  );
+  const progressModules = useMemo(
+    () => modules.filter((m) => permsOf(m).includes('VIEW_MODULE_PROGRESS')),
+    [modules, permsOf]
+  );
+  const configurableModules = useMemo(
+    () => modules.filter((m) => permsOf(m).includes('EDIT_MODULE_CONFIG') || permsOf(m).includes('MANAGE_AUDIENCE')),
+    [modules, permsOf]
+  );
+  const canSeeConfigTab = canCreate || configurableModules.length > 0;
+
+  // Chọn tab mặc định hợp lệ và module hợp lệ của tab mà không cần gọi setState đồng bộ trong useEffect
+  const availableTabKeys = useMemo(() => [
+    ...(reviewableModules.length > 0 ? ['review'] : []),
+    ...(progressModules.length > 0 ? ['progress'] : []),
+    ...(canSeeConfigTab ? ['modules'] : []),
+    ...(canManageLibrary ? ['library'] : [])
+  ], [reviewableModules.length, progressModules.length, canSeeConfigTab, canManageLibrary]);
+
+  const activeTab = useMemo(
+    () => (tab && availableTabKeys.includes(tab) ? tab : (availableTabKeys[0] ?? '')),
+    [tab, availableTabKeys]
+  );
+
+  const activeModuleId = useMemo(() => {
+    const pool = activeTab === 'review' ? reviewableModules : activeTab === 'progress' ? progressModules : modules;
+    if (!pool.length) return moduleId;
+    if (pool.some((m) => m._id === moduleId)) return moduleId;
+    return pool.find((m) => m.pendingReviews)?._id ?? pool[0]._id;
+  }, [activeTab, reviewableModules, progressModules, modules, moduleId]);
+
   const openEditor = (module?: LearningModule) => {
     form.resetFields();
     form.setFieldsValue(module
       ? { ...module, fields: module.fields.map((field) => ({ ...field, options: field.options ?? [] })), criteria: module.criteria }
-      : { audienceMode: 'ALL', cycleType: 'MONTHLY', targetMemberType: 'MENTEE', minSubmissionsPerCycle: 1, requireReview: true, enableScoring: true, maxScore: 100, isActive: true, fields: [{ key: 'content', label: 'Nội dung', fieldType: 'LONG_TEXT', isRequired: true }], criteria: [] });
+      : {
+          audienceMode: 'ALL',
+          cycleType: 'MONTHLY',
+          targetMemberType: 'MENTEE',
+          minSubmissionsPerCycle: 1,
+          requireReview: true,
+          enableScoring: true,
+          maxScore: 100,
+          isActive: true,
+          adminPermissions: [...DEFAULT_FULL_MODULE_PERMISSIONS],
+          groupAdminPermissions: [...DEFAULT_GROUP_MODULE_PERMISSIONS],
+          fields: [{ key: 'content', label: 'Nội dung', fieldType: 'LONG_TEXT', isRequired: true }],
+          criteria: []
+        });
     setEditing(module ?? 'new');
   };
 
   const saveModule = async (values: ModuleConfigInput) => {
     setSaving(true);
     try {
-      const { audienceMode, audienceGroupIds, audienceMemberIds, adminMemberIds, ...config } = values as ModuleConfigInput & {
-        audienceMode?: 'ALL' | 'SELECTED'; audienceGroupIds?: string[]; audienceMemberIds?: string[];
+      const {
+        audienceMode: aMode,
+        audienceGroupIds,
+        audienceMemberIds,
+        adminMemberIds,
+        adminPermissions,
+        groupAdminMemberIds,
+        groupAdminPermissions,
+        ...config
+      } = values as ModuleConfigInput & {
+        audienceMode?: 'ALL' | 'SELECTED';
+        audienceGroupIds?: string[];
+        audienceMemberIds?: string[];
       };
       const creating = !editing || editing === 'new';
-      if (creating && audienceMode === 'SELECTED' && !audienceGroupIds?.length && !audienceMemberIds?.length) {
+      if (creating && aMode === 'SELECTED' && !audienceGroupIds?.length && !audienceMemberIds?.length) {
         message.error('Chọn ít nhất một người hoặc một nhóm được gán, hoặc chuyển sang "Mọi thành viên đúng đối tượng"');
         setSaving(false);
         return;
@@ -89,8 +181,11 @@ export default function AdminModulesPage() {
       const body: ModuleConfigInput = {
         ...config,
         ...(creating && {
-          audience: { mode: audienceMode ?? 'ALL', memberIds: audienceMemberIds ?? [], groupIds: audienceGroupIds ?? [] },
-          adminMemberIds: adminMemberIds ?? []
+          audience: { mode: aMode ?? 'ALL', memberIds: audienceMemberIds ?? [], groupIds: audienceGroupIds ?? [] },
+          adminMemberIds: adminMemberIds ?? [],
+          adminPermissions: adminPermissions ?? DEFAULT_FULL_MODULE_PERMISSIONS,
+          groupAdminMemberIds: groupAdminMemberIds ?? [],
+          groupAdminPermissions: groupAdminPermissions ?? DEFAULT_GROUP_MODULE_PERMISSIONS
         }),
         maxSubmissionsPerCycle: values.maxSubmissionsPerCycle || undefined,
         libraryType: values.libraryType || undefined,
@@ -110,10 +205,23 @@ export default function AdminModulesPage() {
     }
   };
 
-  const current = modules.find((item) => item._id === moduleId);
-  const moduleSelect = (
-    <Select className="min-w-64" value={moduleId || undefined} onChange={setModuleId} placeholder="Chọn module"
-      options={modules.map((item) => ({ value: item._id, label: `${item.name}${item.pendingReviews ? ` (${item.pendingReviews} chờ duyệt)` : ''}` }))} />
+  const current = modules.find((item) => item._id === activeModuleId);
+  const makeModuleSelect = (pool: LearningModule[]) => (
+    <Space wrap>
+      <Select
+        className="min-w-64"
+        value={pool.some((m) => m._id === activeModuleId) ? activeModuleId : pool[0]?._id}
+        onChange={setModuleId}
+        placeholder="Chọn module"
+        options={pool.map((item) => ({
+          value: item._id,
+          label: `${item.name}${item.pendingReviews ? ` (${item.pendingReviews} chờ duyệt)` : ''}`
+        }))}
+      />
+      {current?.myScope === 'OWN_MTE_GROUPS' && !access?.isSuperAdmin && (
+        <Tag color="cyan">Phạm vi: Nhóm MTE bạn phụ trách</Tag>
+      )}
+    </Space>
   );
 
   const moduleTab = (
@@ -123,7 +231,7 @@ export default function AdminModulesPage() {
         rowKey="_id"
         size="small"
         loading={loading}
-        dataSource={modules}
+        dataSource={canCreate ? modules : configurableModules}
         scroll={{ x: 'max-content' }}
         pagination={false}
         columns={[
@@ -131,18 +239,21 @@ export default function AdminModulesPage() {
           { title: 'Tên module', render: (_: unknown, row: LearningModule) => <div><strong>{row.name}</strong>{row.isRecapModule && <Tag color="purple" className="ml-2">Liên kết recap mentoring</Tag>}{row.description && <div className="text-xs text-gray-500 line-clamp-1">{row.description}</div>}</div> },
           { title: 'Chu kỳ', render: (_: unknown, row: LearningModule) => `${CYCLE_LABEL[row.cycleType]}${row.minSubmissionsPerCycle ? ` · tối thiểu ${row.minSubmissionsPerCycle}` : ''}${row.maxSubmissionsPerCycle ? ` · tối đa ${row.maxSubmissionsPerCycle}` : ''}` },
           {
-            title: 'Đối tượng', render: (_: unknown, row: LearningModule) => (
-              <div>
-                {TARGET_LABEL[row.targetMemberType]}
-                {!row.isRecapModule && (
-                  <div>
-                    <Button size="small" type="link" className="!px-0" disabled={!configurableIds.includes(row._id)} onClick={() => setAudienceOf(row)}>
-                      {row.audienceMode === 'SELECTED' ? <Tag color="orange">Chỉ người được gán</Tag> : 'Gán cho người cụ thể'}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )
+            title: 'Đối tượng', render: (_: unknown, row: LearningModule) => {
+              const canAudience = permsOf(row).includes('MANAGE_AUDIENCE');
+              return (
+                <div>
+                  {TARGET_LABEL[row.targetMemberType]}
+                  {!row.isRecapModule && (
+                    <div>
+                      <Button size="small" type="link" className="!px-0" disabled={!canAudience} onClick={() => setAudienceOf(row)}>
+                        {row.audienceMode === 'SELECTED' ? <Tag color="orange">Chỉ người được gán</Tag> : 'Gán cho người cụ thể'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
           },
           { title: 'Trường', render: (_: unknown, row: LearningModule) => <div className="flex max-w-xs flex-wrap gap-1">{row.fields.map((field) => <Tag key={field._id}>{field.label}</Tag>)}</div> },
           { title: 'Chấm điểm', render: (_: unknown, row: LearningModule) => row.enableScoring ? `Thang ${row.maxScore}${row.criteria.length ? ` · ${row.criteria.length} tiêu chí` : ''}` : 'Không' },
@@ -150,50 +261,80 @@ export default function AdminModulesPage() {
             title: 'Admin module', render: (_: unknown, row: LearningModule) => row.isRecapModule ? '—' : (
               <div>
                 {(row.adminMembers ?? []).length
-                  ? <div className="flex max-w-56 flex-wrap gap-1">{(row.adminMembers ?? []).map((item) => <Tag key={item._id} color="blue" className="!m-0">{item.fullName}</Tag>)}</div>
-                  : <span className="text-gray-500">Chưa có</span>}
-                {canCreate && <Button size="small" type="link" className="!px-0" onClick={() => setAdminsOf(row)}>Chỉ định</Button>}
+                  ? (
+                    <div className="flex max-w-60 flex-wrap gap-1">
+                      {(row.adminMembers ?? []).map((item) => (
+                        <Tag key={item._id} color={item.scope === 'OWN_MTE_GROUPS' ? 'cyan' : 'blue'} className="!m-0">
+                          {item.fullName}{item.scope === 'OWN_MTE_GROUPS' ? ' (Nhóm MTE)' : ''}
+                        </Tag>
+                      ))}
+                    </div>
+                  )
+                  : <span className="text-gray-500">Theo chức vụ chung</span>}
+                {canCreate && <Button size="small" type="link" className="!px-0" onClick={() => setAdminsOf(row)}>Chỉ định &amp; phân quyền</Button>}
               </div>
             )
           },
-          { title: 'Chờ duyệt', dataIndex: 'pendingReviews', render: (value: number, row: LearningModule) => value ? <Button size="small" type="link" onClick={() => { setModuleId(row._id); setTab('review'); }}>{value} bài</Button> : 0 },
+          {
+            title: 'Chờ duyệt',
+            dataIndex: 'pendingReviews',
+            render: (value: number, row: LearningModule) => value && permsOf(row).includes('REVIEW_SUBMISSIONS')
+              ? <Button size="small" type="link" onClick={() => { setModuleId(row._id); setTab('review'); }}>{value} bài</Button>
+              : (value || 0)
+          },
           { title: 'Trạng thái', dataIndex: 'isActive', render: (value: boolean) => value ? <Tag color="green">Đang mở</Tag> : <Tag>Tạm tắt</Tag> },
-          { title: '', render: (_: unknown, row: LearningModule) => configurableIds.includes(row._id) ? <Button size="small" icon={<EditOutlined />} onClick={() => openEditor(row)}>Sửa</Button> : <Tag>Chỉ xem và duyệt bài</Tag> }
+          {
+            title: '',
+            render: (_: unknown, row: LearningModule) => permsOf(row).includes('EDIT_MODULE_CONFIG')
+              ? <Button size="small" icon={<EditOutlined />} onClick={() => openEditor(row)}>Sửa</Button>
+              : <Tag>Không có quyền sửa form</Tag>
+          }
         ]}
       />
     </div>
   );
 
+  const tabItems = [
+    ...(reviewableModules.length > 0 ? [{
+      key: 'review',
+      label: 'Duyệt & chấm bài',
+      children: current?.isRecapModule
+        ? <RecapGradingPanel key={current._id} extra={makeModuleSelect(reviewableModules)} />
+        : current && permsOf(current).includes('REVIEW_SUBMISSIONS')
+          ? <ReviewPanel key={current._id} module={current} moduleSelect={makeModuleSelect(reviewableModules)} onChanged={load} />
+          : null
+    }] : []),
+    ...(progressModules.length > 0 ? [{
+      key: 'progress',
+      label: 'Tiến độ',
+      children: current?.isRecapModule
+        ? <div className="space-y-2">{makeModuleSelect(progressModules)}<Alert type="info" showIcon title="Recap mentoring theo dõi ở trang Ghép cặp mentoring (trạng thái nộp) và Nhóm của Leader." /></div>
+        : current && permsOf(current).includes('VIEW_MODULE_PROGRESS')
+          ? <ProgressPanel key={current._id} module={current} moduleSelect={makeModuleSelect(progressModules)} />
+          : null
+    }] : []),
+    ...(canSeeConfigTab ? [{ key: 'modules', label: 'Cấu hình module', children: moduleTab }] : []),
+    ...(canManageLibrary ? [{ key: 'library', label: 'Thư viện sách & tài liệu', children: <LibraryPanel /> }] : [])
+  ];
+
+  const permissionCheckboxOptions = MODULE_PERMISSIONS.map((value) => ({
+    value,
+    label: MODULE_PERMISSION_LABEL[value]
+  }));
+
   return (
     <div className="space-y-4">
       <Typography.Title level={3} className="!mb-0">Học tập</Typography.Title>
-      {!loading && !modules.length && <Card><Empty description="Bạn chưa được giao module nào" /></Card>}
-      {modules.length > 0 && (
+      {!loading && !tabItems.length && <Card><Empty description="Bạn chưa được giao quyền trên module nào" /></Card>}
+      {tabItems.length > 0 && (
         <Card>
-          <Tabs activeKey={tab} onChange={setTab} items={[
-            {
-              key: 'review',
-              label: 'Duyệt & chấm bài',
-              children: current?.isRecapModule
-                ? <RecapGradingPanel key={current._id} extra={moduleSelect} />
-                : current ? <ReviewPanel key={current._id} module={current} moduleSelect={moduleSelect} onChanged={load} /> : null
-            },
-            {
-              key: 'progress',
-              label: 'Tiến độ',
-              children: current?.isRecapModule
-                ? <div className="space-y-2">{moduleSelect}<Alert type="info" showIcon title="Recap mentoring theo dõi ở trang Ghép cặp mentoring (trạng thái nộp) và Nhóm của Leader." /></div>
-                : current ? <ProgressPanel key={current._id} module={current} moduleSelect={moduleSelect} /> : null
-            },
-            { key: 'modules', label: 'Cấu hình module', children: moduleTab },
-            { key: 'library', label: 'Thư viện sách & tài liệu', children: <LibraryPanel /> }
-          ]} />
+          <Tabs activeKey={activeTab} onChange={setTab} items={tabItems} />
         </Card>
       )}
 
       <ModuleAudienceModal module={audienceOf} onClose={() => setAudienceOf(null)} onSaved={() => void load()} />
       <ModuleAdminsModal module={adminsOf} onClose={() => setAdminsOf(null)} onSaved={() => void load()} />
-      <Modal title={editing && editing !== 'new' ? `Sửa module ${editing.code}` : 'Tạo module mới'} open={Boolean(editing)} onCancel={() => setEditing(null)} onOk={() => form.submit()} confirmLoading={saving} width={820} destroyOnHidden>
+      <Modal title={editing && editing !== 'new' ? `Sửa module ${editing.code}` : 'Tạo module mới'} open={Boolean(editing)} onCancel={() => setEditing(null)} onOk={() => form.submit()} confirmLoading={saving} width={840} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={saveModule}>
           <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
             <Form.Item name="name" label="Tên module" rules={[{ required: true, message: 'Nhập tên' }]}><Input /></Form.Item>
@@ -232,10 +373,26 @@ export default function AdminModulesPage() {
                 </div>
               )}
               <Typography.Text type="secondary" className="text-xs">Người không được gán hoàn toàn không thấy module và không bị tính thiếu bài. Thêm / bớt người sau khi module đã mở được; bài đã nộp giữ nguyên.</Typography.Text>
-              <Divider titlePlacement="start">Admin module (chức vụ riêng của module)</Divider>
-              <Form.Item name="adminMemberIds" label="Người giữ chức vụ Admin module" extra="Chỉ quản lý đúng module này, không thấy module khác. Chức vụ đặt tên theo module, ví dụ “Admin module Đọc sách”.">
-                <Select mode="multiple" optionFilterProp="label" options={directory.map((item) => ({ value: item._id, label: `${item.memberCode} – ${item.fullName}` }))} />
-              </Form.Item>
+
+              <Divider titlePlacement="start">Phân quyền quản lý module (ánh xạ sang Chức vụ &amp; quyền)</Divider>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Card size="small" className="bg-gray-50" title="1. Quản lý toàn module (Mọi nhóm)">
+                  <Form.Item name="adminMemberIds" label="Người giữ chức vụ Admin module">
+                    <Select mode="multiple" optionFilterProp="label" options={directory.map((item) => ({ value: item._id, label: `${item.memberCode} – ${item.fullName}` }))} />
+                  </Form.Item>
+                  <Form.Item className="!mb-0" name="adminPermissions" label="Các phần được quản lý">
+                    <Checkbox.Group className="flex flex-col gap-1" options={permissionCheckboxOptions} />
+                  </Form.Item>
+                </Card>
+                <Card size="small" className="bg-gray-50" title="2. Phụ trách theo nhóm MTE của mình">
+                  <Form.Item name="groupAdminMemberIds" label="Nhóm trưởng / Nhóm phó chỉ định riêng">
+                    <Select mode="multiple" optionFilterProp="label" options={directory.map((item) => ({ value: item._id, label: `${item.memberCode} – ${item.fullName}` }))} />
+                  </Form.Item>
+                  <Form.Item className="!mb-0" name="groupAdminPermissions" label="Quyền trong nhóm MTE phụ trách">
+                    <Checkbox.Group className="flex flex-col gap-1" options={permissionCheckboxOptions} />
+                  </Form.Item>
+                </Card>
+              </div>
             </>
           )}
 

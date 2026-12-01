@@ -50,8 +50,14 @@ export class AccessController {
             writeScopes: [...capabilities.writeScopes],
             /** Hành động cấp hệ thống: chốt kỳ, sửa điểm, xem bảng chi trả, xuất dữ liệu cá nhân, xem nhật ký */
             actions: [...capabilities.actions],
-            /** null = mọi module (Admin tổng, Trưởng ban học tập / MTE); Admin module nhỏ: các module được giao */
+            /** null = mọi module (Admin tổng, Trưởng ban học tập); còn lại là các module có ít nhất 1 quyền */
             moduleIds: isSuperAdmin ? null : capabilities.moduleIds,
+            /** Bản đồ quyền con & phạm vi nhóm MTE trên từng module */
+            moduleAccess: capabilities.moduleAccess,
+            /** Có quyền quản trị Thư viện sách & tài liệu */
+            canManageLibrary: capabilities.canManageLibrary,
+            /** Có quyền tạo mới module và chỉ định Admin module */
+            canCreateModule: capabilities.canCreateModule,
             /** Nhóm có quyền (vai trò trong nhóm, vai trò cấp ban, ủy quyền): menu "Nhóm của tôi" */
             leaderGroups: await this.leaderGroupsOf(user),
             /** Công tắc "bắt buộc đổi mật khẩu lần đầu" đang bật và tài khoản chưa tự đổi lần nào */

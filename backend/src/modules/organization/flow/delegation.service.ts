@@ -6,7 +6,10 @@ import { User } from "@module/user/entities/user.entity";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/sequelize";
 import { Op } from "sequelize";
-import { GROUP_PERMISSIONS, ROLE_PERMISSION_LABEL } from "../common/constant";
+import {
+    GROUP_PERMISSIONS,
+    parseDelegatedModulePerm,
+} from "../common/constant";
 import { DepartmentModel } from "../models/department.model";
 import { GroupDelegationModel } from "../models/group-delegation.model";
 import { GroupAccessService } from "./group-access.service";
@@ -14,8 +17,8 @@ import { GroupAccessService } from "./group-access.service";
 const dmy = (value: string) => value.split("-").reverse().join("/");
 
 /**
- * Ủy quyền tạm thời: người có quyền trong nhóm (Leader...) giao một phần quyền cho người khác
- * trong khoảng thời gian; tự hết hiệu lực khi hết hạn; thu hồi được; mọi thao tác có nhật ký.
+ * Ủy quyền tạm thời: người có quyền trong nhóm (Leader...) giao một phần quyền (bao gồm cả quyền chấm bài / xem tiến độ module)
+ * cho người khác trong khoảng thời gian; tự hết hiệu lực khi hết hạn; thu hồi được; mọi thao tác có nhật ký.
  */
 @Injectable()
 export class DelegationService {
@@ -35,28 +38,35 @@ export class DelegationService {
     }
 
     private async views(rows: GroupDelegationModel[]) {
-        const memberIds = [
-            ...new Set(
-                rows.flatMap((row) => [row.fromMemberId, row.toMemberId]),
-            ),
-        ];
-        const members = new Map(
-            (memberIds.length
-                ? await this.memberModel.findAll({
-                      where: { _id: memberIds },
+        const [labelMap, membersList, groupsList] = await Promise.all([
+            this.access.permissionLabelMap(),
+            rows.length
+                ? this.memberModel.findAll({
+                      where: {
+                          _id: [
+                              ...new Set(
+                                  rows.flatMap((row) => [
+                                      row.fromMemberId,
+                                      row.toMemberId,
+                                  ]),
+                              ),
+                          ],
+                      },
                       raw: true,
                   })
-                : []
-            ).map((item) => [item._id, item]),
-        );
-        const groups = new Map(
-            (rows.length
-                ? await this.departmentModel.findAll({
+                : ([] as MemberModel[]),
+            rows.length
+                ? this.departmentModel.findAll({
                       where: { _id: rows.map((row) => row.groupId) },
                       raw: true,
                   })
-                : []
-            ).map((item) => [item._id, item]),
+                : ([] as DepartmentModel[]),
+        ]);
+        const members = new Map(
+            membersList.map((item) => [item._id, item] as const),
+        );
+        const groups = new Map(
+            groupsList.map((item) => [item._id, item] as const),
         );
         const today = this.access.today();
         const brief = (id: string) => {
@@ -71,6 +81,9 @@ export class DelegationService {
         };
         return rows.map((row) => ({
             ...row,
+            permissionLabels: (row.permissions ?? []).map(
+                (code) => labelMap[code] ?? code,
+            ),
             from: brief(row.fromMemberId),
             to: brief(row.toMemberId),
             group: groups.get(row.groupId)
@@ -136,8 +149,10 @@ export class DelegationService {
             : (await this.access.memberOfUser(user))?._id;
         if (!fromMemberId)
             throw ApiError.BadRequest("error-delegation-invalid");
-        const permissions = [...new Set(dto.permissions ?? [])].filter((item) =>
-            GROUP_PERMISSIONS.includes(item),
+        const permissions = [...new Set(dto.permissions ?? [])].filter(
+            (item) =>
+                GROUP_PERMISSIONS.includes(item) ||
+                Boolean(parseDelegatedModulePerm(item)),
         );
         // Chỉ giao được quyền mình đang có trong nhóm đó; không tự ủy quyền cho mình
         const own = (await this.access.leadershipOf(fromMemberId, false)).find(
@@ -154,12 +169,11 @@ export class DelegationService {
             dto.endDate < this.access.today()
         )
             throw ApiError.BadRequest("error-delegation-invalid");
-        const to = await this.memberModel.findByPk(dto.toMemberId, {
-            raw: true,
-        });
-        const from = await this.memberModel.findByPk(fromMemberId, {
-            raw: true,
-        });
+        const [to, from, labelMap] = await Promise.all([
+            this.memberModel.findByPk(dto.toMemberId, { raw: true }),
+            this.memberModel.findByPk(fromMemberId, { raw: true }),
+            this.access.permissionLabelMap(),
+        ]);
         if (!to || !from) throw ApiError.NotFound("error-record-not-found");
         const row = await this.delegationModel.create({
             groupId: dto.groupId,
@@ -176,7 +190,7 @@ export class DelegationService {
             action: "DELEGATION_CREATE",
             targetId: row._id,
             targetName: own.name,
-            summary: `${from.fullName} ủy quyền cho ${to.fullName} tại ${own.name} (${permissions.map((item) => ROLE_PERMISSION_LABEL[item] ?? item).join(", ")}) từ ${dmy(dto.startDate)} đến ${dmy(dto.endDate)}${dto.reason?.trim() ? `. Lý do: ${dto.reason.trim()}` : ""}`,
+            summary: `${from.fullName} ủy quyền cho ${to.fullName} tại ${own.name} (${permissions.map((item) => labelMap[item] ?? item).join(", ")}) từ ${dmy(dto.startDate)} đến ${dmy(dto.endDate)}${dto.reason?.trim() ? `. Lý do: ${dto.reason.trim()}` : ""}`,
             detail: { permissions },
         });
         return (await this.views([row.get({ plain: true })]))[0];

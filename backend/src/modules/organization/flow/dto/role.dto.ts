@@ -11,7 +11,33 @@ import {
     Max,
     MaxLength,
     Min,
+    ValidateNested,
 } from "class-validator";
+import {
+    MODULE_PERMISSIONS,
+    ModuleDataScope,
+    ModulePermission,
+} from "../../common/constant";
+
+export class ModuleRoleGrantDto {
+    /** "*" = mọi module học tập (kể cả module mới tạo); hoặc UUID / _id của 1 module cụ thể */
+    @IsString()
+    @IsNotEmpty({ message: "Cần chọn module áp dụng" })
+    moduleId: string;
+
+    @IsArray()
+    @IsIn(MODULE_PERMISSIONS, {
+        each: true,
+        message: "Quyền module không hợp lệ",
+    })
+    permissions: ModulePermission[];
+
+    @IsIn(["ALL_MEMBERS", "OWN_MTE_GROUPS"], {
+        message: "Phạm vi dữ liệu module không hợp lệ",
+    })
+    @IsOptional()
+    scope?: ModuleDataScope;
+}
 
 export class RoleDto {
     /** Mã vai trò (chữ in hoa, số, _); không đổi được sau khi tạo */
@@ -63,8 +89,17 @@ export class RoleDto {
     @IsOptional()
     bonusPoints?: number;
 
-    /** Vai trò quản trị hệ thống: FUND | MENTORING | POINT | LEARNING | MENTEE */
-    @IsIn(["FUND", "MENTORING", "POINT", "LEARNING", "MENTEE", null, ""])
+    /** Vai trò quản trị hệ thống: FUND | MENTORING | POINT | LEARNING | MENTEE | LEARNING_MODULE */
+    @IsIn([
+        "FUND",
+        "MENTORING",
+        "POINT",
+        "LEARNING",
+        "MENTEE",
+        "LEARNING_MODULE",
+        null,
+        "",
+    ])
     @IsOptional()
     adminScope?: string | null;
 
@@ -73,6 +108,13 @@ export class RoleDto {
     @IsIn(["MENTEE", "FUND"], { each: true })
     @IsOptional()
     scopeKinds?: string[];
+
+    /** Quyền quản lý động trên các module học tập (áp dụng cho cả chức vụ nhóm MTE, chức vụ Ban và chức vụ Admin module) */
+    @ValidateNested({ each: true })
+    @Type(() => ModuleRoleGrantDto)
+    @IsArray()
+    @IsOptional()
+    modulePermissions?: ModuleRoleGrantDto[];
 
     @IsString()
     @IsOptional()

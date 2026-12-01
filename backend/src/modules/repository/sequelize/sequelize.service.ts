@@ -7,6 +7,16 @@ export class SequelizeService implements OnModuleInit {
     constructor(private sequelize: Sequelize) {}
 
     async onModuleInit() {
+        await this.sequelize
+            .query(
+                'ALTER TABLE "Position" ADD COLUMN IF NOT EXISTS "modulePermissions" JSONB;',
+            )
+            .catch((err) =>
+                Logger.warn(
+                    `Could not ensure Position.modulePermissions column: ${err}`,
+                    SequelizeService.name,
+                ),
+            );
         await this.removeDuplicatedConstraints("f");
         await this.removeDuplicatedConstraints("u");
     }

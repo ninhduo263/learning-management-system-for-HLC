@@ -12,8 +12,14 @@ import { ModuleAudienceService } from "@module/learning/flow/module-audience.ser
 import { MentoringRole } from "@module/mentoring/common/constant";
 import { MentoringRecapModel } from "@module/mentoring/models/mentoring-recap.model";
 import { MentoringSessionModel } from "@module/mentoring/models/mentoring-session.model";
-import { GroupKind } from "@module/organization/common/constant";
-import { GroupAccessService } from "@module/organization/flow/group-access.service";
+import {
+    GroupKind,
+    ModulePermission,
+} from "@module/organization/common/constant";
+import {
+    EffectiveModuleAccess,
+    GroupAccessService,
+} from "@module/organization/flow/group-access.service";
 import { AdminScope } from "@module/permission/common/constant";
 import { PeriodModel } from "@module/period/models/period.model";
 import { TimeService } from "@module/time/time.service";
@@ -77,12 +83,26 @@ export class LearningAverageService {
         private readonly audience: ModuleAudienceService,
     ) {}
 
-    /** Quyền xem: null = mọi module; danh sách = chỉ các module đó (Admin module nhỏ) */
-    private async access(user: User): Promise<string[] | null> {
-        if (user.systemRole === SystemRole.ADMIN) return null;
+    /** Quyền xem điểm học tập TB: lọc theo module có VIEW_MODULE_PROGRESS và nhóm MTE được cấp */
+    private async access(user: User): Promise<{
+        moduleScope: string[] | null;
+        moduleAccess: Record<string, EffectiveModuleAccess>;
+    }> {
         const caps = await this.groupAccess.capabilities(user);
-        if (caps.scopes.has(AdminScope.LEARNING)) return null;
-        if (caps.moduleIds?.length) return caps.moduleIds;
+        if (caps.superAdmin || caps.scopes.has(AdminScope.LEARNING)) {
+            return { moduleScope: null, moduleAccess: caps.moduleAccess };
+        }
+        const viewableIds = Object.values(caps.moduleAccess)
+            .filter((m) =>
+                m.permissions.includes(ModulePermission.VIEW_MODULE_PROGRESS),
+            )
+            .map((m) => m.moduleId);
+        if (viewableIds.length) {
+            return {
+                moduleScope: viewableIds,
+                moduleAccess: caps.moduleAccess,
+            };
+        }
         throw ApiError.Forbidden("error-forbidden");
     }
 
@@ -139,7 +159,7 @@ export class LearningAverageService {
     }
 
     async average(user: User, query: LearningAverageQuery) {
-        const moduleScope = await this.access(user);
+        const { moduleScope, moduleAccess } = await this.access(user);
         const range = this.range(query);
         const trend = this.trendMonths(range.months[range.months.length - 1]);
         const allMonths = [...new Set([...trend, ...range.months])];
@@ -292,16 +312,24 @@ export class LearningAverageService {
         }
 
         const inRange = (item: Item) => range.months.includes(item.periodCode);
-        // Điểm trung bình học tập là của từng cá nhân MTE
+        // Điểm trung bình học tập là của từng cá nhân MTE, đồng thời tôn trọng phạm vi nhóm MTE trên từng module
         const wantMember = (item: Item) => {
             const member = members.get(item.memberId);
             if (!member) return false;
             if (member.memberType !== MemberType.MENTEE) return false;
-            if (
-                query.groupId &&
-                groupOfMember.get(item.memberId)?._id !== query.groupId
-            )
-                return false;
+            const memberGrpId = groupOfMember.get(item.memberId)?._id ?? null;
+            if (query.groupId && memberGrpId !== query.groupId) return false;
+            if (moduleScope) {
+                const modAcc = moduleAccess[item.moduleId];
+                if (
+                    modAcc &&
+                    modAcc.allowedMteGroupIds !== null &&
+                    (!memberGrpId ||
+                        !modAcc.allowedMteGroupIds.includes(memberGrpId))
+                ) {
+                    return false;
+                }
+            }
             return true;
         };
         const scoped = items.filter(wantMember);
@@ -497,10 +525,34 @@ export class LearningAverageService {
             needImprovement,
             /** Cho bộ lọc trên giao diện */
             filters: {
-                groups: groups.map((group) => ({
-                    _id: group._id,
-                    name: group.name,
-                })),
+                groups: (() => {
+                    if (!moduleScope) {
+                        return groups.map((group) => ({
+                            _id: group._id,
+                            name: group.name,
+                        }));
+                    }
+                    const hasUnrestricted = moduleScope.some(
+                        (id) => moduleAccess[id]?.allowedMteGroupIds === null,
+                    );
+                    if (hasUnrestricted) {
+                        return groups.map((group) => ({
+                            _id: group._id,
+                            name: group.name,
+                        }));
+                    }
+                    const allowedSet = new Set(
+                        moduleScope.flatMap(
+                            (id) => moduleAccess[id]?.allowedMteGroupIds ?? [],
+                        ),
+                    );
+                    return groups
+                        .filter((group) => allowedSet.has(group._id))
+                        .map((group) => ({
+                            _id: group._id,
+                            name: group.name,
+                        }));
+                })(),
                 modules: [...moduleOf.values()].map((module) => ({
                     _id: module._id,
                     name:

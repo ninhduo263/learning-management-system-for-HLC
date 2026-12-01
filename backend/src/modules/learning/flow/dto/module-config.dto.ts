@@ -3,6 +3,7 @@ import {
     IsArray,
     IsBoolean,
     IsEnum,
+    IsIn,
     IsInt,
     IsNotEmpty,
     IsNumber,
@@ -13,6 +14,10 @@ import {
     ValidateNested,
 } from "class-validator";
 import { TargetMemberType } from "@module/member/common/constant";
+import {
+    MODULE_PERMISSIONS,
+    ModulePermission,
+} from "@module/organization/common/constant";
 import { CycleType, LibraryType } from "../../common/constant";
 import { ModuleCriterionConfigDto } from "./module-criterion-config.dto";
 import { ModuleAudienceDto } from "./module-audience.dto";
@@ -96,4 +101,20 @@ export class ModuleConfigDto {
     @IsString({ each: true })
     @IsOptional()
     adminMemberIds?: string[];
+
+    @IsArray()
+    @IsIn(MODULE_PERMISSIONS, { each: true })
+    @IsOptional()
+    adminPermissions?: ModulePermission[];
+
+    /** Chỉ dùng khi TẠO module: người phụ trách module theo phạm vi nhóm MTE của mình */
+    @IsArray()
+    @IsString({ each: true })
+    @IsOptional()
+    groupAdminMemberIds?: string[];
+
+    @IsArray()
+    @IsIn(MODULE_PERMISSIONS, { each: true })
+    @IsOptional()
+    groupAdminPermissions?: ModulePermission[];
 }

@@ -1,6 +1,14 @@
 import { ModuleAudienceService } from "./module-audience.service";
 import { ModuleAdminService } from "./module-admin.service";
-import { GroupAccessService } from "@module/organization/flow/group-access.service";
+import { ActivityLogService } from "@module/activity-log/activity-log.service";
+import {
+    EffectiveModuleAccess,
+    GroupAccessService,
+} from "@module/organization/flow/group-access.service";
+import {
+    GroupKind,
+    ModulePermission,
+} from "@module/organization/common/constant";
 import {
     vnDateKey,
     vnIsoWeekKey,
@@ -108,36 +116,71 @@ export class LearningFlowService {
         private readonly groupAccess: GroupAccessService,
         private readonly audience: ModuleAudienceService,
         private readonly moduleAdmins: ModuleAdminService,
+        private readonly activityLog: ActivityLogService,
     ) {}
 
     // ------------------------------------------------------------------
     // Quyền
     // ------------------------------------------------------------------
 
-    /** null = quản lý mọi module (Admin tổng) */
+    /** null = quản lý mọi module (Admin tổng, Trưởng ban Học tập) */
     async manageableModuleIds(user: User): Promise<string[] | null> {
         if (user.systemRole === SystemRole.ADMIN) return null;
-        // Trưởng ban học tập / Trưởng ban MTE: mọi module; Admin module nhỏ: module được giao theo chức vụ
         return (await this.groupAccess.capabilities(user)).moduleIds;
     }
 
-    async assertCanManage(user: User, moduleId: string) {
-        const ids = await this.manageableModuleIds(user);
-        if (ids && !ids.includes(moduleId))
+    /** Kiểm tra người dùng có ít nhất 1 quyền quản lý trên moduleId */
+    async assertCanManage(
+        user: User,
+        moduleId: string,
+    ): Promise<EffectiveModuleAccess> {
+        const caps = await this.groupAccess.capabilities(user);
+        const access = caps.moduleAccess[moduleId];
+        if (!access || !access.permissions.length)
             throw ApiError.Forbidden("error-learning-module-forbidden");
+        return access;
+    }
+
+    /** Kiểm tra người dùng có đúng quyền con `perm` trên moduleId */
+    async assertModulePermission(
+        user: User,
+        moduleId: string,
+        perm: ModulePermission,
+    ): Promise<EffectiveModuleAccess> {
+        const access = await this.assertCanManage(user, moduleId);
+        if (!access.permissions.includes(perm))
+            throw ApiError.Forbidden("error-learning-module-forbidden");
+        return access;
+    }
+
+    /** Kiểm tra quyền sửa cấu hình form / tiêu chí của module */
+    async assertCanConfigure(user: User, moduleId: string) {
+        await this.assertModulePermission(
+            user,
+            moduleId,
+            ModulePermission.EDIT_MODULE_CONFIG,
+        );
+    }
+
+    /** Kiểm tra quyền quản trị Thư viện sách & tài liệu */
+    async assertCanManageLibrary(user: User) {
+        const caps = await this.groupAccess.capabilities(user);
+        if (!caps.canManageLibrary)
+            throw ApiError.Forbidden("error-action-forbidden");
     }
 
     /**
-     * Cấu hình module (sửa form, tiêu chí, đối tượng): Admin toàn cục, Trưởng ban Học tập (mọi module) hoặc Admin module
-     * của đúng module đó. Trưởng ban MTE chỉ xem và duyệt bài, không cấu hình module.
+     * Trả về tập memberId được phép xem/chấm nếu phạm vi bị giới hạn theo các nhóm MTE phụ trách;
+     * trả về null nếu được phép thao tác trên toàn bộ thành viên module (ALL_MEMBERS).
      */
-    async assertCanConfigure(user: User, moduleId: string) {
-        if (user.systemRole === SystemRole.ADMIN) return;
-        const caps = await this.groupAccess.capabilities(user);
-        if (caps.writeScopes.has(AdminScope.LEARNING)) return;
-        if (Array.isArray(caps.moduleIds) && caps.moduleIds.includes(moduleId))
-            return;
-        throw ApiError.Forbidden("error-learning-module-forbidden");
+    private async resolveAllowedMemberIds(
+        allowedMteGroupIds: string[] | null,
+    ): Promise<Set<string> | null> {
+        if (allowedMteGroupIds === null) return null;
+        if (!allowedMteGroupIds.length) return new Set<string>();
+        const memberships =
+            await this.groupAccess.currentMemberships(allowedMteGroupIds);
+        return new Set(memberships.map((row) => row.memberId));
     }
 
     private async getModule(id: string, t?: Transaction) {
@@ -201,7 +244,12 @@ export class LearningFlowService {
     }
 
     async listModules(user: User) {
-        const ids = await this.manageableModuleIds(user);
+        const caps = await this.groupAccess.capabilities(user);
+        const ids =
+            caps.superAdmin || caps.canCreateModule
+                ? null
+                : Object.keys(caps.moduleAccess);
+        if (ids && !ids.length) return [];
         const modules = await this.moduleModel.findAll({
             where: ids ? { _id: ids } : {},
             order: [
@@ -211,33 +259,73 @@ export class LearningFlowService {
             raw: true,
         });
         const details = await this.moduleDetails(modules);
-        const pending = await this.submissionModel.findAll({
-            attributes: [
-                "moduleId",
-                [
-                    this.sequelize.fn("COUNT", this.sequelize.col("_id")),
-                    "count",
-                ],
-            ],
-            where: {
-                moduleId: modules.map((module) => module._id),
-                status: SubmissionStatus.SUBMITTED,
-                reviewStatus: SubmissionReviewStatus.PENDING,
-            },
-            group: ["moduleId"],
-            raw: true,
+        const pendingRows = modules.length
+            ? await this.submissionModel.findAll({
+                  attributes: ["moduleId", "memberId"],
+                  where: {
+                      moduleId: modules.map((module) => module._id),
+                      status: SubmissionStatus.SUBMITTED,
+                      reviewStatus: SubmissionReviewStatus.PENDING,
+                  },
+                  raw: true,
+              })
+            : [];
+
+        // Cache danh sách memberId của các nhóm MTE cần lọc cho huy hiệu chờ duyệt
+        const allScopedGroupIds = [
+            ...new Set(
+                Object.values(caps.moduleAccess).flatMap(
+                    (a) => a.allowedMteGroupIds ?? [],
+                ),
+            ),
+        ];
+        const memberships = allScopedGroupIds.length
+            ? await this.groupAccess.currentMemberships(allScopedGroupIds)
+            : [];
+        const membersByGroup = new Map<string, Set<string>>();
+        for (const m of memberships) {
+            if (!membersByGroup.has(m.groupId))
+                membersByGroup.set(m.groupId, new Set());
+            membersByGroup.get(m.groupId).add(m.memberId);
+        }
+
+        return details.map((module) => {
+            const access = caps.moduleAccess[module._id];
+            const canReview = Boolean(
+                access?.permissions.includes(
+                    ModulePermission.REVIEW_SUBMISSIONS,
+                ),
+            );
+            let pendingReviews = 0;
+            if (canReview) {
+                if (access.allowedMteGroupIds === null) {
+                    pendingReviews = pendingRows.filter(
+                        (r) => r.moduleId === module._id,
+                    ).length;
+                } else {
+                    const allowedSet = new Set<string>();
+                    for (const gid of access.allowedMteGroupIds) {
+                        for (const mid of membersByGroup.get(gid) ?? [])
+                            allowedSet.add(mid);
+                    }
+                    pendingReviews = pendingRows.filter(
+                        (r) =>
+                            r.moduleId === module._id &&
+                            allowedSet.has(r.memberId),
+                    ).length;
+                }
+            }
+            return {
+                ...module,
+                isRecapModule: module.code === RECAP_MODULE_CODE,
+                pendingReviews,
+                myPermissions: access?.permissions ?? [],
+                myScope:
+                    access?.allowedMteGroupIds === null
+                        ? "ALL_MEMBERS"
+                        : "OWN_MTE_GROUPS",
+            };
         });
-        const pendingMap = new Map(
-            pending.map((row) => [
-                row.moduleId,
-                Number((row as unknown as { count: string }).count),
-            ]),
-        );
-        return details.map((module) => ({
-            ...module,
-            isRecapModule: module.code === RECAP_MODULE_CODE,
-            pendingReviews: pendingMap.get(module._id) ?? 0,
-        }));
     }
 
     async getModuleDetail(user: User, id: string) {
@@ -400,10 +488,21 @@ export class LearningFlowService {
             await this.saveConfig(module._id, dto, t);
             return module._id;
         });
-        // Đối tượng áp dụng và người giữ chức vụ Admin module chọn ngay khi tạo (ghi nhật ký)
+        // Đối tượng áp dụng và cấu hình người quản lý module chọn ngay khi tạo (ghi nhật ký)
         if (dto.audience) await this.audience.save(user, id, dto.audience);
-        if (dto.adminMemberIds?.length)
-            await this.moduleAdmins.save(user, id, dto.adminMemberIds);
+        if (
+            dto.adminMemberIds?.length ||
+            dto.adminPermissions?.length ||
+            dto.groupAdminMemberIds?.length ||
+            dto.groupAdminPermissions?.length
+        ) {
+            await this.moduleAdmins.save(user, id, {
+                memberIds: dto.adminMemberIds ?? [],
+                permissions: dto.adminPermissions,
+                groupMemberIds: dto.groupAdminMemberIds ?? [],
+                groupPermissions: dto.groupAdminPermissions,
+            });
+        }
         return this.getModuleDetail(user, id);
     }
 
@@ -956,7 +1055,19 @@ export class LearningFlowService {
             memberId?: string;
         },
     ) {
-        await this.assertCanManage(user, moduleId);
+        const access = await this.assertModulePermission(
+            user,
+            moduleId,
+            ModulePermission.REVIEW_SUBMISSIONS,
+        );
+        const allowedMembers = await this.resolveAllowedMemberIds(
+            access.allowedMteGroupIds,
+        );
+        if (allowedMembers !== null) {
+            if (!allowedMembers.size) return [];
+            if (query.memberId && !allowedMembers.has(query.memberId))
+                return [];
+        }
         const where: WhereOptions<Submission> = {
             moduleId,
             status: SubmissionStatus.SUBMITTED,
@@ -964,7 +1075,11 @@ export class LearningFlowService {
         if (query.status)
             where.reviewStatus = query.status as SubmissionReviewStatus;
         if (query.cycleKey) where.cycleKey = query.cycleKey;
-        if (query.memberId) where.memberId = query.memberId;
+        if (query.memberId) {
+            where.memberId = query.memberId;
+        } else if (allowedMembers !== null) {
+            where.memberId = [...allowedMembers];
+        }
         if (query.period)
             where.periodId = (
                 await this.periodFlow.getByCode(query.period)
@@ -978,9 +1093,16 @@ export class LearningFlowService {
         return this.submissionViews(rows);
     }
 
-    /** Tiến độ cả nhóm trong 1 chu kỳ: ai chưa đủ số bài tối thiểu */
+    /** Tiến độ trong 1 chu kỳ: tự động lọc theo nhóm MTE phụ trách nếu người xem có phạm vi OWN_MTE_GROUPS */
     async progress(user: User, moduleId: string, cycleKey?: string) {
-        await this.assertCanManage(user, moduleId);
+        const access = await this.assertModulePermission(
+            user,
+            moduleId,
+            ModulePermission.VIEW_MODULE_PROGRESS,
+        );
+        const allowedMembers = await this.resolveAllowedMemberIds(
+            access.allowedMteGroupIds,
+        );
         const module = await this.getModule(moduleId);
         const key =
             cycleKey || cycleKeyOf(module.cycleType, this.timeService.now());
@@ -991,15 +1113,24 @@ export class LearningFlowService {
                 order: [["memberCode", "ASC"]],
                 raw: true,
             })
-        ).filter((member) => targets(module, member));
-        const rows = await this.submissionModel.findAll({
-            where: {
-                moduleId,
-                cycleKey: key,
-                status: SubmissionStatus.SUBMITTED,
-            },
-            raw: true,
-        });
+        ).filter(
+            (member) =>
+                targets(module, member) &&
+                (!allowedMembers || allowedMembers.has(member._id)),
+        );
+        const rows = members.length
+            ? await this.submissionModel.findAll({
+                  where: {
+                      moduleId,
+                      cycleKey: key,
+                      status: SubmissionStatus.SUBMITTED,
+                      ...(allowedMembers !== null && {
+                          memberId: members.map((m) => m._id),
+                      }),
+                  },
+                  raw: true,
+              })
+            : [];
         const min = module.minSubmissionsPerCycle ?? 0;
         const list = members.map((member) => {
             const mine = rows.filter(
@@ -1037,7 +1168,17 @@ export class LearningFlowService {
     async review(user: User, id: string, dto: ReviewSubmissionDto) {
         const row = await this.submissionModel.findByPk(id, { raw: true });
         if (!row) throw ApiError.NotFound("error-record-not-found");
-        await this.assertCanManage(user, row.moduleId);
+        const access = await this.assertModulePermission(
+            user,
+            row.moduleId,
+            ModulePermission.REVIEW_SUBMISSIONS,
+        );
+        const allowedMembers = await this.resolveAllowedMemberIds(
+            access.allowedMteGroupIds,
+        );
+        if (allowedMembers !== null && !allowedMembers.has(row.memberId)) {
+            throw ApiError.Forbidden("error-learning-module-forbidden");
+        }
         // Không tự duyệt / chấm bài của chính mình
         const self = await this.groupAccess.memberOfUser(user);
         if (self && self._id === row.memberId)
@@ -1140,6 +1281,30 @@ export class LearningFlowService {
                     transaction: t,
                 });
         });
+        // Nếu người chấm thực hiện nhờ quyền được ủy quyền tạm thời ở nhóm MTE của thành viên nộp bài -> ghi nhật ký "làm thay cho"
+        if (access.delegatedReviewByGroup) {
+            const submitterGroupId = await this.groupAccess.groupOfMember(
+                row.memberId,
+                GroupKind.MENTEE,
+            );
+            const delegator = submitterGroupId
+                ? access.delegatedReviewByGroup[submitterGroupId]
+                : null;
+            if (delegator) {
+                const submitter = await this.memberModel.findByPk(
+                    row.memberId,
+                    { raw: true },
+                );
+                await this.activityLog.log(user, {
+                    module: "LEARNING",
+                    action: approve ? "SUBMISSION_APPROVE" : "SUBMISSION_REJECT",
+                    targetId: id,
+                    targetName: submitter?.fullName ?? row.memberId,
+                    summary: `${approve ? "Duyệt" : "Trả"} bài nộp module "${module.name}" của ${submitter?.fullName ?? row.memberId} (kỳ ${row.cycleKey})${totalScore !== null ? ` · điểm ${totalScore}/${module.maxScore}` : ""}`,
+                    onBehalfOf: delegator,
+                });
+            }
+        }
         const [view] = await this.submissionViews([
             await this.submissionModel.findByPk(id, { raw: true }),
         ]);
