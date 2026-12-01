@@ -501,11 +501,100 @@ export interface LearningModule {
   audienceMode?: 'ALL' | 'SELECTED';
   /** Module chấm recap mentoring (bài gốc nằm ở mentoring) */
   isRecapModule?: boolean;
-  /** Người giữ chức vụ "Admin module <tên>" */
+  /** Người giữ chức vụ quản lý module (cả toàn module và theo nhóm MTE) */
   adminMembers?: ModuleAdminMember[];
+  /** Quyền thực tế của người đang đăng nhập trên module này */
+  myPermissions?: ModulePermissionCode[];
+  /** Phạm vi dữ liệu thực tế của người đang đăng nhập trên module này */
+  myScope?: ModuleDataScope;
 }
 
-export interface ModuleAdminMember { _id: string; memberCode: string; fullName: string; memberType: string; startDate: string }
+export type ModulePermissionCode =
+  | 'VIEW_MODULE_PROGRESS'
+  | 'REVIEW_SUBMISSIONS'
+  | 'MANAGE_AUDIENCE'
+  | 'EDIT_MODULE_CONFIG'
+  | 'MANAGE_LIBRARY';
+
+export type ModuleDataScope = 'ALL_MEMBERS' | 'OWN_MTE_GROUPS';
+
+export interface ModuleRoleGrant {
+  /** '*' = mọi module học tập (kể cả module tạo mới); hoặc _id của 1 module cụ thể */
+  moduleId: string;
+  permissions: ModulePermissionCode[];
+  scope: ModuleDataScope;
+}
+
+export interface EffectiveModuleAccess {
+  moduleId: string;
+  permissions: ModulePermissionCode[];
+  /** null = toàn bộ thành viên module; string[] = danh sách groupId nhóm MTE được phép xem/chấm */
+  allowedMteGroupIds: string[] | null;
+  delegatedReviewByGroup?: Record<string, { memberId: string; name: string }>;
+}
+
+export const MODULE_PERMISSIONS: ModulePermissionCode[] = [
+  'VIEW_MODULE_PROGRESS',
+  'REVIEW_SUBMISSIONS',
+  'MANAGE_AUDIENCE',
+  'EDIT_MODULE_CONFIG',
+  'MANAGE_LIBRARY'
+];
+
+export const DEFAULT_FULL_MODULE_PERMISSIONS: ModulePermissionCode[] = [
+  'VIEW_MODULE_PROGRESS',
+  'REVIEW_SUBMISSIONS',
+  'MANAGE_AUDIENCE',
+  'EDIT_MODULE_CONFIG'
+];
+
+export const DEFAULT_GROUP_MODULE_PERMISSIONS: ModulePermissionCode[] = [
+  'VIEW_MODULE_PROGRESS',
+  'REVIEW_SUBMISSIONS'
+];
+
+export const MODULE_PERMISSION_LABEL: Record<ModulePermissionCode, string> = {
+  VIEW_MODULE_PROGRESS: 'Xem tiến độ nộp bài',
+  REVIEW_SUBMISSIONS: 'Duyệt & chấm bài nộp',
+  MANAGE_AUDIENCE: 'Gán đối tượng tham gia module',
+  EDIT_MODULE_CONFIG: 'Sửa cấu hình form & tiêu chí module',
+  MANAGE_LIBRARY: 'Quản lý thư viện sách & tài liệu, link sách'
+};
+
+export const MODULE_SCOPE_LABEL: Record<ModuleDataScope, string> = {
+  ALL_MEMBERS: 'Toàn bộ module (mọi nhóm)',
+  OWN_MTE_GROUPS: 'Trong nhóm MTE phụ trách'
+};
+
+export interface ModuleAdminMember {
+  _id: string;
+  memberCode: string;
+  fullName: string;
+  memberType: string;
+  startDate: string;
+  scope?: ModuleDataScope;
+  permissions?: ModulePermissionCode[];
+  mteGroups?: string[];
+}
+
+export interface ModuleAdminsConfig {
+  moduleId: string;
+  fullPositionId: string | null;
+  members: ModuleAdminMember[];
+  permissions: ModulePermissionCode[];
+  scope: ModuleDataScope;
+  groupPositionId: string | null;
+  groupMembers: ModuleAdminMember[];
+  groupPermissions: ModulePermissionCode[];
+  inheritedRoles: {
+    _id: string;
+    code: string;
+    name: string;
+    appliesTo: string;
+    scope: ModuleDataScope;
+    permissions: ModulePermissionCode[];
+  }[];
+}
 
 export interface SubmissionView {
   _id: string;
@@ -570,6 +659,10 @@ export interface ModuleConfigInput {
   audience?: { mode: 'ALL' | 'SELECTED'; memberIds?: string[]; groupIds?: string[] };
   /** Chỉ khi TẠO module: người giữ chức vụ "Admin module <tên>" */
   adminMemberIds?: string[];
+  adminPermissions?: ModulePermissionCode[];
+  /** Chỉ khi TẠO module: người phụ trách theo nhóm MTE của mình */
+  groupAdminMemberIds?: string[];
+  groupAdminPermissions?: ModulePermissionCode[];
 }
 
 export interface ModuleProgress {
@@ -610,9 +703,16 @@ export const learningApi = {
   audience: (moduleId: string) => apiJson<ModuleAudience>(`/learning/modules/${moduleId}/audience`),
   saveAudience: (moduleId: string, body: { mode: 'ALL' | 'SELECTED'; memberIds?: string[]; groupIds?: string[] }) =>
     apiJson<ModuleAudience>(`/learning/modules/${moduleId}/audience`, { method: 'PUT', json: body }),
-  moduleAdmins: (moduleId: string) => apiJson<ModuleAdminMember[]>(`/learning/modules/${moduleId}/admins`),
-  saveModuleAdmins: (moduleId: string, memberIds: string[]) =>
-    apiJson<ModuleAdminMember[]>(`/learning/modules/${moduleId}/admins`, { method: 'PUT', json: { memberIds } })
+  moduleAdmins: (moduleId: string) => apiJson<ModuleAdminsConfig>(`/learning/modules/${moduleId}/admins`),
+  saveModuleAdmins: (
+    moduleId: string,
+    body: {
+      memberIds?: string[];
+      permissions?: ModulePermissionCode[];
+      groupMemberIds?: string[];
+      groupPermissions?: ModulePermissionCode[];
+    }
+  ) => apiJson<ModuleAdminsConfig>(`/learning/modules/${moduleId}/admins`, { method: 'PUT', json: body })
 };
 
 /** Người / nhóm được gán module (mode SELECTED: chỉ những người này thấy và nộp bài) */
@@ -639,6 +739,8 @@ export const SCOPE_LABEL: Record<AdminScope, string> = {
 
 export interface LeaderGroupAccess {
   _id: string; code: string; name: string; role: string; roleName: string; groupKind: GroupKind; permissions: string[]; canReview: boolean;
+  /** Danh sách quyền kèm nhãn hiển thị có thể dùng để ủy quyền lại */
+  permissionOptions?: { value: string; label: string }[];
   /** Quyền chỉ có nhờ ủy quyền: quyền -> người ủy quyền */
   delegatedFrom?: Record<string, { memberId: string; name: string }>;
   source?: 'GROUP' | 'BAN' | 'DELEGATION';
@@ -649,6 +751,12 @@ export interface MyAccess {
   actions: string[];
   /** null = mọi module */
   moduleIds: string[] | null;
+  /** Bản đồ quyền con & phạm vi nhóm MTE theo từng module */
+  moduleAccess?: Record<string, EffectiveModuleAccess>;
+  /** Có quyền quản trị Thư viện sách & tài liệu */
+  canManageLibrary?: boolean;
+  /** Có quyền tạo mới module & chỉ định Admin module */
+  canCreateModule?: boolean;
   leaderGroups: LeaderGroupAccess[];
   mustChangePassword: boolean;
   /** Mật khẩu vừa được Admin toàn cục ghi đè: phải đổi lại trước khi dùng tiếp */
@@ -875,9 +983,12 @@ export interface RoleView {
   scopeKinds: GroupKind[];
   activeHolderCount: number;
   isSystem: boolean;
-  /** Chức vụ "Admin module <tên>": do màn hình Học tập quản lý */
+  /** Chức vụ gắn trực tiếp với 1 module học tập (đồng bộ 2 chiều với màn hình Học tập) */
   isModuleAdmin?: boolean;
   moduleId?: string | null;
+  linkedModule?: { _id: string; code: string; name: string } | null;
+  /** Quyền quản lý động trên các module học tập */
+  modulePermissions?: ModuleRoleGrant[];
 }
 export const roleApi = {
   list: () => apiJson<RoleView[]>('/roles'),
@@ -921,6 +1032,7 @@ export const groupApi = {
 
 export interface DelegationView {
   _id: string; groupId: string; fromMemberId: string; toMemberId: string; permissions: string[];
+  permissionLabels?: string[];
   startDate: string; endDate: string; reason: string | null; revokedAt: string | null; createdAt: string;
   from: { _id: string; memberCode: string; fullName: string } | null;
   to: { _id: string; memberCode: string; fullName: string } | null;

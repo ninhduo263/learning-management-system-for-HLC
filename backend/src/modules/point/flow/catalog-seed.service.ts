@@ -14,6 +14,7 @@ import { PositionModel } from "@module/organization/models/position.model";
 import { MemberPositionModel } from "@module/organization/models/member-position.model";
 import { GroupKindConfigModel } from "@module/organization/models/group-kind-config.model";
 import {
+    DEFAULT_FULL_MODULE_PERMISSIONS,
     GroupKind,
     RolePermission as GROUP_PERMS,
 } from "@module/organization/common/constant";
@@ -677,6 +678,25 @@ export class CatalogSeedService implements OnApplicationBootstrap {
                 defaults: { groupKind: kind, completionThreshold: 90 },
             });
             if (created) changed += 1;
+        }
+        // Đồng bộ dữ liệu cũ: các chức vụ Admin module đã tạo trước đây nhưng chưa có modulePermissions JSONB
+        const legacyModulePositions = await this.positionModel.findAll({
+            where: {
+                moduleId: { [Op.ne]: null },
+                modulePermissions: null,
+            },
+        });
+        for (const pos of legacyModulePositions) {
+            await pos.update({
+                modulePermissions: [
+                    {
+                        moduleId: pos.moduleId,
+                        permissions: [...DEFAULT_FULL_MODULE_PERMISSIONS],
+                        scope: "ALL_MEMBERS",
+                    },
+                ],
+            });
+            changed += 1;
         }
         return changed;
     }

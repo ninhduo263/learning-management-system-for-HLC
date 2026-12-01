@@ -1,20 +1,48 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, App, Button, Card, Checkbox, Drawer, Empty, Form, Grid, Input, InputNumber, Popconfirm, Segmented, Select, Space, Switch, Table, Tag, Typography } from 'antd';
-import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import {
+  Alert, App, Button, Card, Checkbox, Divider, Drawer, Empty, Form, Grid, Input, InputNumber, Popconfirm, Radio, Segmented, Select, Space, Switch, Table, Tag, Typography
+} from 'antd';
+import { DeleteOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { errorMessage } from '@/lib/api';
-import { ADMIN_SCOPE_LABEL, GLOBAL_PERMISSIONS, GROUP_KIND_LABEL, GROUP_PERMISSIONS, ROLE_APPLIES_LABEL, ROLE_PERMISSION_LABEL, roleApi, type GroupKind, type RoleAppliesTo, type RoleView } from '@/services/hlcApi';
+import {
+  ADMIN_SCOPE_LABEL,
+  DEFAULT_GROUP_MODULE_PERMISSIONS,
+  GLOBAL_PERMISSIONS,
+  GROUP_KIND_LABEL,
+  GROUP_PERMISSIONS,
+  MODULE_PERMISSIONS,
+  MODULE_PERMISSION_LABEL,
+  MODULE_SCOPE_LABEL,
+  ROLE_APPLIES_LABEL,
+  ROLE_PERMISSION_LABEL,
+  learningApi,
+  roleApi,
+  type GroupKind,
+  type LearningModule,
+  type ModuleDataScope,
+  type ModulePermissionCode,
+  type ModuleRoleGrant,
+  type RoleAppliesTo,
+  type RoleView
+} from '@/services/hlcApi';
 
 const APPLIES_COLOR: Record<RoleAppliesTo, string> = { MENTEE: 'purple', FUND: 'gold', BAN: 'blue' };
 
 function useRoles() {
   const { message } = App.useApp();
   const [roles, setRoles] = useState<RoleView[]>([]);
+  const [modules, setModules] = useState<LearningModule[]>([]);
   const [loading, setLoading] = useState(true);
   const load = useCallback(async () => {
     try {
-      setRoles(await roleApi.list());
+      const [roleList, moduleList] = await Promise.all([
+        roleApi.list(),
+        learningApi.modules().catch(() => [] as LearningModule[])
+      ]);
+      setRoles(roleList);
+      setModules(moduleList.filter((m) => !m.isRecapModule));
     } catch (error) {
       message.error(errorMessage(error, 'Không tải được chức vụ'));
     } finally {
@@ -26,7 +54,7 @@ function useRoles() {
     Promise.resolve().then(() => { if (active) void load(); });
     return () => { active = false; };
   }, [load]);
-  return { roles, loading, load };
+  return { roles, modules, loading, load };
 }
 
 /** Bộ lọc dùng chung: tìm kiếm + loại nhóm + trạng thái */
@@ -36,10 +64,16 @@ function useRoleFilter(roles: RoleView[]) {
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE' | 'ALL'>('ACTIVE');
   const filtered = useMemo(() => {
     const query = keyword.trim().toLowerCase();
-    return roles.filter((role) =>
-      (applies === 'ALL' || role.appliesTo === applies) &&
-      (status === 'ALL' || (status === 'ACTIVE' ? role.isActive : !role.isActive)) &&
-      (!query || `${role.name} ${role.code} ${role.permissions.map((item) => ROLE_PERMISSION_LABEL[item] ?? item).join(' ')}`.toLowerCase().includes(query)));
+    return roles.filter((role) => {
+      const modPermsText = (role.modulePermissions ?? [])
+        .flatMap((g) => g.permissions.map((p) => MODULE_PERMISSION_LABEL[p] ?? p))
+        .join(' ');
+      return (
+        (applies === 'ALL' || role.appliesTo === applies) &&
+        (status === 'ALL' || (status === 'ACTIVE' ? role.isActive : !role.isActive)) &&
+        (!query || `${role.name} ${role.code} ${role.permissions.map((item) => ROLE_PERMISSION_LABEL[item] ?? item).join(' ')} ${modPermsText}`.toLowerCase().includes(query))
+      );
+    });
   }, [roles, keyword, applies, status]);
   const toolbar = (
     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -53,24 +87,47 @@ function useRoleFilter(roles: RoleView[]) {
 
 /** Tag tự xuống dòng (không tràn khỏi thẻ trên điện thoại) */
 const WRAP = '!m-0 !h-auto !max-w-full !whitespace-normal !break-words';
-const permissionTags = (role: RoleView) => (
-  <div className="flex min-w-0 flex-wrap gap-1">
-    {role.appliesTo !== 'BAN' && <Tag className={WRAP} color="cyan">Trong nhóm của mình</Tag>}
-    {role.appliesTo === 'BAN' && (role.scopeKinds ?? []).map((kind) => <Tag key={kind} className={WRAP} color="cyan">Mọi {GROUP_KIND_LABEL[kind].toLowerCase()}</Tag>)}
-    {role.permissions.map((item) => <Tag key={item} className={WRAP} color={GLOBAL_PERMISSIONS.includes(item) ? 'magenta' : undefined}>{ROLE_PERMISSION_LABEL[item] ?? item}</Tag>)}
-    {role.adminScope && <Tag className={WRAP} color="red">{ADMIN_SCOPE_LABEL[role.adminScope] ?? role.adminScope}</Tag>}
-    {!role.permissions.length && !role.adminScope && role.appliesTo === 'BAN' && <Typography.Text type="secondary" className="text-xs">Chưa có quyền</Typography.Text>}
-  </div>
-);
+
+function renderPermissionTags(role: RoleView, moduleMap: Map<string, string>) {
+  const modGrants = role.modulePermissions ?? [];
+  return (
+    <div className="flex min-w-0 flex-wrap gap-1">
+      {role.appliesTo !== 'BAN' && <Tag className={WRAP} color="cyan">Trong nhóm của mình</Tag>}
+      {role.appliesTo === 'BAN' && (role.scopeKinds ?? []).map((kind) => <Tag key={kind} className={WRAP} color="cyan">Mọi {GROUP_KIND_LABEL[kind].toLowerCase()}</Tag>)}
+      {role.permissions.map((item) => <Tag key={item} className={WRAP} color={GLOBAL_PERMISSIONS.includes(item) ? 'magenta' : undefined}>{ROLE_PERMISSION_LABEL[item] ?? item}</Tag>)}
+      {role.adminScope && role.adminScope !== 'LEARNING_MODULE' && (
+        <Tag className={WRAP} color="red">{ADMIN_SCOPE_LABEL[role.adminScope] ?? role.adminScope}</Tag>
+      )}
+      {modGrants.map((grant) => {
+        const modLabel = grant.moduleId === '*'
+          ? 'Mọi module học tập'
+          : (moduleMap.get(grant.moduleId) ?? role.linkedModule?.name ?? grant.moduleId);
+        return (
+          <div key={`${grant.moduleId}-${grant.scope}`} className="flex flex-wrap items-center gap-1 rounded border border-blue-100 bg-blue-50/40 px-1.5 py-0.5">
+            <Tag className={WRAP} color={grant.scope === 'OWN_MTE_GROUPS' ? 'cyan' : 'blue'}>
+              {modLabel} · {grant.scope === 'OWN_MTE_GROUPS' ? 'Nhóm MTE phụ trách' : 'Toàn module'}
+            </Tag>
+            {grant.permissions.map((perm) => (
+              <Tag key={perm} className={WRAP}>{MODULE_PERMISSION_LABEL[perm] ?? perm}</Tag>
+            ))}
+          </div>
+        );
+      })}
+      {!role.permissions.length && !modGrants.length && (!role.adminScope || role.adminScope === 'LEARNING_MODULE') && role.appliesTo === 'BAN' && (
+        <Typography.Text type="secondary" className="text-xs">Chưa có quyền</Typography.Text>
+      )}
+    </div>
+  );
+}
 
 /**
- * Chức vụ & quyền: bảng dễ đọc (chức vụ, áp dụng cho, quyền, số người giữ), tìm kiếm, lọc theo loại nhóm và trạng
- * thái. Thêm / sửa trong ngăn kéo bên phải (không chồng nhiều cửa sổ). Điểm theo chức vụ nằm ở màn hình riêng.
+ * Chức vụ & quyền: cho phép chỉnh sửa động tất cả các chức vụ (bao gồm cả chức vụ gắn với từng Module học tập
+ * và cấu hình quyền quản lý module theo nhóm MTE cho Leader / Phó nhóm).
  */
 export default function RolesPanel() {
   const { message } = App.useApp();
   const screens = Grid.useBreakpoint();
-  const { roles, loading, load } = useRoles();
+  const { roles, modules, loading, load } = useRoles();
   const { filtered, toolbar } = useRoleFilter(roles);
   const [editing, setEditing] = useState<RoleView | 'new' | null>(null);
   const [saving, setSaving] = useState(false);
@@ -78,29 +135,86 @@ export default function RolesPanel() {
   const appliesTo = Form.useWatch('appliesTo', form) as RoleAppliesTo | undefined;
   const scopeKinds = (Form.useWatch('scopeKinds', form) as GroupKind[] | undefined) ?? [];
 
+  const moduleMap = useMemo(() => new Map(modules.map((m) => [m._id, m.name])), [modules]);
+  const isEditingModuleRole = editing !== null && editing !== 'new' && Boolean(editing.isModuleAdmin && editing.moduleId);
+
   const open = (role: RoleView | 'new') => {
     form.resetFields();
-    if (role === 'new') form.setFieldsValue({ appliesTo: 'MENTEE', permissions: ['VIEW_PROGRESS'], allowancePoints: 0, bonusPoints: 0, isActive: true });
-    else form.setFieldsValue({
-      ...role,
-      adminScope: role.adminScope ?? undefined,
-      scopeKinds: role.scopeKinds ?? [],
-      permissions: role.permissions.filter((item) => GROUP_PERMISSIONS.includes(item)),
-      globalPermissions: role.permissions.filter((item) => GLOBAL_PERMISSIONS.includes(item))
-    });
+    if (role === 'new') {
+      form.setFieldsValue({
+        appliesTo: 'MENTEE',
+        permissions: ['VIEW_PROGRESS'],
+        modulePermissions: [],
+        allowancePoints: 0,
+        bonusPoints: 0,
+        isActive: true
+      });
+    } else if (role.isModuleAdmin && role.moduleId) {
+      const grant = role.modulePermissions?.[0];
+      form.setFieldsValue({
+        ...role,
+        appliesTo: 'BAN',
+        singleModuleScope: grant?.scope ?? (role.code.startsWith('GROUP_MODULE_') ? 'OWN_MTE_GROUPS' : 'ALL_MEMBERS'),
+        singleModulePerms: grant?.permissions ?? []
+      });
+    } else {
+      form.setFieldsValue({
+        ...role,
+        adminScope: role.adminScope ?? undefined,
+        scopeKinds: role.scopeKinds ?? [],
+        permissions: role.permissions.filter((item) => GROUP_PERMISSIONS.includes(item)),
+        globalPermissions: role.permissions.filter((item) => GLOBAL_PERMISSIONS.includes(item)),
+        modulePermissions: (role.modulePermissions ?? []).map((g) => ({
+          moduleId: g.moduleId,
+          scope: g.scope,
+          permissions: g.permissions
+        }))
+      });
+    }
     setEditing(role);
   };
 
-  const save = async (values: Partial<RoleView> & { globalPermissions?: string[] }) => {
+  const save = async (values: Partial<RoleView> & {
+    globalPermissions?: string[];
+    singleModuleScope?: ModuleDataScope;
+    singleModulePerms?: ModulePermissionCode[];
+    modulePermissions?: ModuleRoleGrant[];
+  }) => {
     setSaving(true);
     try {
-      const { globalPermissions, ...rest } = values;
+      const { globalPermissions, singleModuleScope, singleModulePerms, modulePermissions, ...rest } = values;
+      let finalModulePerms: ModuleRoleGrant[] | undefined = modulePermissions;
+      if (isEditingModuleRole && editing.moduleId) {
+        finalModulePerms = singleModulePerms?.length
+          ? [{
+              moduleId: editing.moduleId,
+              permissions: singleModulePerms,
+              scope: singleModuleScope ?? 'ALL_MEMBERS'
+            }]
+          : [];
+      } else if (rest.appliesTo === 'FUND') {
+        finalModulePerms = [];
+      } else if (Array.isArray(modulePermissions)) {
+        finalModulePerms = modulePermissions
+          .filter((item) => item?.moduleId && item?.permissions?.length)
+          .map((item) => ({
+            moduleId: item.moduleId,
+            permissions: item.permissions,
+            scope: rest.appliesTo === 'MENTEE' ? 'OWN_MTE_GROUPS' : (item.scope ?? 'OWN_MTE_GROUPS')
+          }));
+      }
+
       await roleApi.save({
         ...rest,
-        permissions: [...(rest.permissions ?? []), ...(rest.appliesTo === 'BAN' ? globalPermissions ?? [] : [])],
-        scopeKinds: rest.appliesTo === 'BAN' ? rest.scopeKinds ?? [] : []
+        appliesTo: isEditingModuleRole ? 'BAN' : rest.appliesTo,
+        permissions: isEditingModuleRole
+          ? []
+          : [...(rest.permissions ?? []), ...(rest.appliesTo === 'BAN' ? globalPermissions ?? [] : [])],
+        scopeKinds: isEditingModuleRole ? [] : (rest.appliesTo === 'BAN' ? rest.scopeKinds ?? [] : []),
+        modulePermissions: finalModulePerms
       }, editing && editing !== 'new' ? editing._id : undefined);
-      message.success('Đã lưu chức vụ');
+      window.dispatchEvent(new Event('hlc-access-change'));
+      message.success('Đã lưu chức vụ & phân quyền động');
       setEditing(null);
       await load();
     } catch (error) {
@@ -124,9 +238,19 @@ export default function RolesPanel() {
     .filter((value) => (appliesTo === 'BAN' ? scopeKinds.includes('MENTEE') : appliesTo === 'MENTEE') || value !== 'SCORE_RECAP')
     .map((value) => ({ value, label: ROLE_PERMISSION_LABEL[value] }));
 
+  const modulePermissionOptions = MODULE_PERMISSIONS.map((value) => ({
+    value,
+    label: MODULE_PERMISSION_LABEL[value]
+  }));
+
+  const moduleSelectOptions = useMemo(() => [
+    { value: '*', label: 'Tất cả module học tập (kể cả module mới tạo)' },
+    ...modules.map((m) => ({ value: m._id, label: `${m.name} (${m.code})` }))
+  ], [modules]);
+
   const actions = (row: RoleView) => (
     <Space size="small" wrap>
-      <Button size="small" disabled={row.isModuleAdmin} onClick={() => open(row)}>Sửa</Button>
+      <Button size="small" onClick={() => open(row)}>Sửa</Button>
       {!row.isSystem && (row.activeHolderCount
         ? <Button size="small" danger disabled title={`Còn ${row.activeHolderCount} người đang giữ: gỡ chức vụ trước`}>Xóa</Button>
         : (
@@ -158,11 +282,23 @@ export default function RolesPanel() {
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'Không có chức vụ khớp bộ lọc' }}
           columns={[
-            { title: 'Chức vụ', width: 210, fixed: 'left' as const, render: (_: unknown, row: RoleView) => <div><strong>{row.name}</strong>{!row.isActive && <Tag className="!ml-2">Ngừng</Tag>}{row.isModuleAdmin && <Tag color="blue" className="!ml-2">Quản lý ở Học tập</Tag>}<div className="text-xs text-gray-400">{row.code}</div></div> },
+            {
+              title: 'Chức vụ',
+              width: 220,
+              fixed: 'left' as const,
+              render: (_: unknown, row: RoleView) => (
+                <div>
+                  <strong>{row.name}</strong>
+                  {!row.isActive && <Tag className="!ml-2">Ngừng</Tag>}
+                  {row.isModuleAdmin && <Tag color="blue" className="!ml-2">Module học tập</Tag>}
+                  <div className="text-xs text-gray-400">{row.code}</div>
+                </div>
+              )
+            },
             { title: 'Áp dụng cho', width: 160, render: (_: unknown, row: RoleView) => <Tag color={APPLIES_COLOR[row.appliesTo]} className={WRAP}>{ROLE_APPLIES_LABEL[row.appliesTo]}</Tag> },
             { title: 'Điểm', width: 110, render: (_: unknown, row: RoleView) => <span className="text-sm"><strong>{row.allowancePoints}</strong> phụ cấp{row.appliesTo !== 'BAN' && <div className="text-xs text-gray-500">+{row.bonusPoints} thưởng</div>}</span> },
             { title: 'Đang giữ', width: 90, render: (_: unknown, row: RoleView) => <span>{row.activeHolderCount ?? 0} người</span> },
-            { title: 'Quyền', render: (_: unknown, row: RoleView) => <div className="min-w-[280px] max-w-lg">{permissionTags(row)}</div> },
+            { title: 'Quyền', render: (_: unknown, row: RoleView) => <div className="min-w-[280px] max-w-xl">{renderPermissionTags(row, moduleMap)}</div> },
             { title: '', width: 120, fixed: 'right' as const, render: (_: unknown, row: RoleView) => actions(row) }
           ]}
         />
@@ -175,7 +311,7 @@ export default function RolesPanel() {
                 <div className="min-w-0"><strong>{row.name}</strong>{!row.isActive && <Tag className="!ml-2">Ngừng</Tag>}<div className="text-xs text-gray-400">{row.code} · {row.activeHolderCount ?? 0} người đang giữ</div></div>
                 <Tag color={APPLIES_COLOR[row.appliesTo]} className={`${WRAP} max-w-[45%] text-right`}>{ROLE_APPLIES_LABEL[row.appliesTo]}</Tag>
               </div>
-              <div className="mt-2">{permissionTags(row)}</div>
+              <div className="mt-2">{renderPermissionTags(row, moduleMap)}</div>
               <div className="mt-2 text-sm">Phụ cấp <strong>{row.allowancePoints}</strong> điểm{row.appliesTo !== 'BAN' && <> · thưởng <strong>{row.bonusPoints}</strong></>}</div>
               <div className="mt-3">{actions(row)}</div>
             </Card>
@@ -187,7 +323,7 @@ export default function RolesPanel() {
         title={editing && editing !== 'new' ? `Sửa chức vụ: ${editing.name}` : 'Thêm chức vụ'}
         open={Boolean(editing)}
         onClose={() => setEditing(null)}
-        size={screens.md ? 560 : '100%'}
+        size={screens.md ? 620 : '100%'}
         destroyOnHidden
         extra={<Button type="primary" loading={saving} onClick={() => form.submit()}>Lưu</Button>}
       >
@@ -196,30 +332,119 @@ export default function RolesPanel() {
             <Form.Item name="code" label="Mã" rules={[{ required: editing === 'new', pattern: /^[A-Z0-9_]{2,50}$/, message: 'Chữ in hoa, số, dấu _' }]}><Input disabled={editing !== 'new'} placeholder="VD: THU_KY_NHOM" /></Form.Item>
             <Form.Item name="name" label="Tên chức vụ" rules={[{ required: true, message: 'Nhập tên' }]}><Input /></Form.Item>
           </div>
-          <Form.Item name="appliesTo" label="Áp dụng cho" rules={[{ required: true, message: 'Chọn loại nhóm' }]} extra="Chức vụ của nhóm MTE không dùng được cho nhóm HLC Fund và ngược lại.">
-            <Select disabled={editing !== 'new' && Boolean((editing as RoleView | null)?.assignmentCount)} options={Object.entries(ROLE_APPLIES_LABEL).map(([value, label]) => ({ value, label }))} />
-          </Form.Item>
-          {appliesTo === 'BAN' && (
-            <Form.Item name="scopeKinds" label="Phạm vi theo loại nhóm" extra="Quyền theo nhóm áp dụng cho MỌI nhóm của loại được chọn.">
-              <Checkbox.Group options={(['MENTEE', 'FUND'] as GroupKind[]).map((kind) => ({ value: kind, label: `Mọi ${GROUP_KIND_LABEL[kind].toLowerCase()}` }))} />
-            </Form.Item>
-          )}
-          {(appliesTo !== 'BAN' || scopeKinds.length > 0) && (
-            <Form.Item name="permissions" label={appliesTo === 'BAN' ? 'Quyền theo nhóm (trong phạm vi đã chọn)' : 'Quyền trong nhóm của mình'}>
-              <Checkbox.Group className="flex flex-col gap-1" options={groupPermissionOptions} />
-            </Form.Item>
-          )}
-          {appliesTo === 'BAN' && (
+
+          {isEditingModuleRole ? (
             <>
-              <Form.Item name="globalPermissions" label="Quyền cấp hệ thống" extra="Chốt kỳ, sửa điểm luôn ghi nhật ký; không ai tự duyệt điểm của chính mình.">
-                <Checkbox.Group className="flex flex-col gap-1" options={GLOBAL_PERMISSIONS.map((value) => ({ value, label: ROLE_PERMISSION_LABEL[value] }))} />
+              <Alert
+                className="!mb-3"
+                type="info"
+                showIcon
+                title={`Chức vụ gắn với module: ${(editing as RoleView)?.linkedModule?.name ?? (editing as RoleView)?.name}`}
+                description="Chỉnh sửa quyền con và phạm vi dữ liệu tại đây sẽ đồng bộ trực tiếp với nút “Chỉ định” ở trang Học tập → Cấu hình module."
+              />
+              <Form.Item name="singleModuleScope" label="Phạm vi dữ liệu trên module">
+                <Radio.Group className="flex flex-col gap-1.5">
+                  <Radio value="ALL_MEMBERS">{MODULE_SCOPE_LABEL.ALL_MEMBERS}</Radio>
+                  <Radio value="OWN_MTE_GROUPS">{MODULE_SCOPE_LABEL.OWN_MTE_GROUPS} (chỉ hiện bài của các nhóm MTE người đó phụ trách)</Radio>
+                </Radio.Group>
               </Form.Item>
-              <Form.Item name="adminScope" label="Quyền quản trị (tùy chọn)">
-                <Select allowClear options={Object.entries(ADMIN_SCOPE_LABEL).map(([value, label]) => ({ value, label }))} />
+              <Form.Item name="singleModulePerms" label="Được quản lý những phần nào trong module">
+                <Checkbox.Group className="flex flex-col gap-1.5" options={modulePermissionOptions} />
               </Form.Item>
             </>
+          ) : (
+            <>
+              <Form.Item name="appliesTo" label="Áp dụng cho" rules={[{ required: true, message: 'Chọn loại nhóm' }]} extra="Chức vụ của nhóm MTE không dùng được cho nhóm HLC Fund và ngược lại.">
+                <Select disabled={editing !== 'new' && Boolean((editing as RoleView | null)?.assignmentCount)} options={Object.entries(ROLE_APPLIES_LABEL).map(([value, label]) => ({ value, label }))} />
+              </Form.Item>
+              {appliesTo === 'BAN' && (
+                <Form.Item name="scopeKinds" label="Phạm vi theo loại nhóm" extra="Quyền theo nhóm áp dụng cho MỌI nhóm của loại được chọn.">
+                  <Checkbox.Group options={(['MENTEE', 'FUND'] as GroupKind[]).map((kind) => ({ value: kind, label: `Mọi ${GROUP_KIND_LABEL[kind].toLowerCase()}` }))} />
+                </Form.Item>
+              )}
+              {(appliesTo !== 'BAN' || scopeKinds.length > 0) && (
+                <Form.Item name="permissions" label={appliesTo === 'BAN' ? 'Quyền theo nhóm (trong phạm vi đã chọn)' : 'Quyền trong nhóm của mình'}>
+                  <Checkbox.Group className="flex flex-col gap-1" options={groupPermissionOptions} />
+                </Form.Item>
+              )}
+              {appliesTo === 'BAN' && (
+                <>
+                  <Form.Item name="globalPermissions" label="Quyền cấp hệ thống" extra="Chốt kỳ, sửa điểm luôn ghi nhật ký; không ai tự duyệt điểm của chính mình.">
+                    <Checkbox.Group className="flex flex-col gap-1" options={GLOBAL_PERMISSIONS.map((value) => ({ value, label: ROLE_PERMISSION_LABEL[value] }))} />
+                  </Form.Item>
+                  <Form.Item name="adminScope" label="Quyền quản trị toàn ban (tùy chọn)">
+                    <Select
+                      allowClear
+                      options={Object.entries(ADMIN_SCOPE_LABEL)
+                        .filter(([key]) => key !== 'LEARNING_MODULE')
+                        .map(([value, label]) => ({ value, label }))}
+                    />
+                  </Form.Item>
+                </>
+              )}
+
+              {appliesTo !== 'FUND' && (
+                <>
+                  <Divider titlePlacement="start" className="!my-3">Quyền quản lý Module học tập động</Divider>
+                  <Typography.Paragraph type="secondary" className="!mb-2 text-xs">
+                    {appliesTo === 'MENTEE'
+                      ? 'Cấp cho người giữ chức vụ này (VD: Leader nhóm MTE, Phó nhóm MTE) quyền chấm bài / xem tiến độ trên một số hoặc tất cả module học tập. Hệ thống tự khóa phạm vi chỉ hiện bài của các nhóm MTE mà người đó phụ trách.'
+                      : 'Cấp quyền quản lý từng phần trên một số hoặc tất cả module học tập (có thể chọn phạm vi Toàn module hoặc Chỉ nhóm MTE phụ trách).'}
+                  </Typography.Paragraph>
+                  <Form.List name="modulePermissions">
+                    {(fields, { add, remove }) => (
+                      <div className="space-y-2 mb-3">
+                        {fields.map(({ key, name }) => (
+                          <Card key={key} size="small" className="bg-gray-50">
+                            <div className="flex items-start justify-between gap-2">
+                              <Form.Item
+                                className="!mb-2 flex-1"
+                                name={[name, 'moduleId']}
+                                label="Module áp dụng"
+                                rules={[{ required: true, message: 'Chọn module' }]}
+                              >
+                                <Select showSearch optionFilterProp="label" placeholder="Chọn module học tập" options={moduleSelectOptions} />
+                              </Form.Item>
+                              <Button danger size="small" icon={<DeleteOutlined />} className="mt-7" onClick={() => remove(name)} />
+                            </div>
+                            {appliesTo === 'BAN' && (
+                              <Form.Item className="!mb-2" name={[name, 'scope']} label="Phạm vi dữ liệu">
+                                <Radio.Group>
+                                  <Radio value="OWN_MTE_GROUPS">{MODULE_SCOPE_LABEL.OWN_MTE_GROUPS}</Radio>
+                                  <Radio value="ALL_MEMBERS">{MODULE_SCOPE_LABEL.ALL_MEMBERS}</Radio>
+                                </Radio.Group>
+                              </Form.Item>
+                            )}
+                            <Form.Item
+                              className="!mb-0"
+                              name={[name, 'permissions']}
+                              label="Các phần được phép quản lý"
+                              rules={[{ required: true, message: 'Chọn ít nhất 1 quyền' }]}
+                            >
+                              <Checkbox.Group className="flex flex-col gap-1" options={modulePermissionOptions} />
+                            </Form.Item>
+                          </Card>
+                        ))}
+                        <Button
+                          block
+                          icon={<PlusOutlined />}
+                          onClick={() => add({
+                            moduleId: '*',
+                            scope: 'OWN_MTE_GROUPS',
+                            permissions: [...DEFAULT_GROUP_MODULE_PERMISSIONS]
+                          })}
+                        >
+                          Thêm quyền quản lý module học tập
+                        </Button>
+                      </div>
+                    )}
+                  </Form.List>
+                </>
+              )}
+              <Alert className="!mb-3" type="info" showIcon title="Điểm phụ cấp và thưởng chỉnh ở tab “Điểm chức vụ”." />
+            </>
           )}
-          <Alert className="!mb-3" type="info" showIcon title="Điểm phụ cấp và thưởng chỉnh ở tab “Điểm chức vụ”." />
+
           <Form.Item name="description" label="Mô tả"><Input.TextArea rows={2} /></Form.Item>
           <div className="grid grid-cols-2 gap-x-3">
             <Form.Item name="sortOrder" label="Thứ tự hiển thị"><InputNumber<number> className="w-full" min={0} /></Form.Item>
@@ -278,6 +503,7 @@ export function RolePointsPanel() {
           for (const role of changes)
             await roleApi.save({
               code: role.code, name: role.name, appliesTo: role.appliesTo, permissions: role.permissions, scopeKinds: role.scopeKinds,
+              modulePermissions: role.modulePermissions,
               adminScope: role.adminScope, description: role.description, sortOrder: role.sortOrder, isActive: role.isActive,
               allowancePoints: draft[role._id].allowancePoints, bonusPoints: draft[role._id].bonusPoints
             }, role._id);

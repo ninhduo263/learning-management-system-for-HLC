@@ -11,6 +11,10 @@ import { DelegationController } from "./flow/delegation.controller";
 import { DelegationService } from "./flow/delegation.service";
 import { RoleService } from "./flow/role.service";
 import { GroupMembershipModel } from "./models/group-membership.model";
+import { GroupDelegationModel } from "./models/group-delegation.model";
+import { LearningModuleModel } from "@module/learning/models/learning-module.model";
+import { MemberModel } from "@module/member/models/member.model";
+import { AdminPermissionModel } from "@module/permission/models/admin-permission.model";
 import { SequelizeModule } from "@nestjs/sequelize";
 import { DepartmentController } from "./controllers/department.controller";
 import { DepartmentModel } from "./models/department.model";
@@ -33,6 +37,10 @@ import { MemberPositionService } from "./services/member-position.service";
             PositionModel,
             MemberPositionModel,
             GroupMembershipModel,
+            GroupDelegationModel,
+            LearningModuleModel,
+            MemberModel,
+            AdminPermissionModel,
         ]),
     ],
     controllers: [

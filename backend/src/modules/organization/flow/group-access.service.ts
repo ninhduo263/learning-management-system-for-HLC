@@ -1,4 +1,6 @@
 import { vnDateKey } from "@common/utils/vn-date.util";
+import { LearningModuleModel } from "@module/learning/models/learning-module.model";
+import { RECAP_MODULE_CODE } from "@module/learning/common/constant";
 import { MemberModel } from "@module/member/models/member.model";
 import { TimeService } from "@module/time/time.service";
 import { SystemRole } from "@module/user/common/constant";
@@ -14,11 +16,20 @@ import {
     SCOPE_WRITE_IMPLIES,
 } from "@module/permission/common/constant";
 import {
+    DEFAULT_FULL_MODULE_PERMISSIONS,
     DepartmentType,
     GLOBAL_PERMISSIONS,
     GROUP_PERMISSIONS,
     GroupKind,
+    MODULE_PERMISSIONS,
+    MODULE_PERMISSION_LABEL,
+    ModuleDataScope,
+    ModulePermission,
+    ModuleRoleGrant,
+    ROLE_PERMISSION_LABEL,
     RolePermission,
+    formatDelegatedModulePerm,
+    parseDelegatedModulePerm,
 } from "../common/constant";
 import { GroupDelegationModel } from "../models/group-delegation.model";
 import { DepartmentModel } from "../models/department.model";
@@ -39,6 +50,11 @@ const DEPUTY_CODES = Object.values(KIND_ROLE_CODES).map((item) => item.deputy);
 
 export type GroupRole = "LEADER" | "DEPUTY";
 
+export interface DelegatablePermissionOption {
+    value: string;
+    label: string;
+}
+
 export interface LeaderGroup {
     _id: string;
     code: string;
@@ -49,6 +65,8 @@ export interface LeaderGroup {
     roleName: string;
     groupKind: GroupKind;
     permissions: string[];
+    /** Danh sách quyền (kèm nhãn hiển thị) mà người giữ vai trò tại nhóm này có thể ủy quyền lại */
+    permissionOptions?: DelegatablePermissionOption[];
     /** Có quyền chấm/duyệt (SCORE_RECAP hoặc REVIEW_FUND) */
     canReview: boolean;
     /** Quyền chỉ có nhờ ủy quyền: quyền -> người ủy quyền (thao tác ghi "làm thay cho") */
@@ -57,7 +75,20 @@ export interface LeaderGroup {
     source?: "GROUP" | "BAN" | "DELEGATION";
 }
 
-/** Quyền tổng hợp của 1 tài khoản */
+/** Quyền thực tế của người dùng trên 1 module học tập cụ thể */
+export interface EffectiveModuleAccess {
+    moduleId: string;
+    permissions: ModulePermission[];
+    /**
+     * Phạm vi thành viên khi xem tiến độ / duyệt bài:
+     * - null = toàn bộ thành viên thuộc đối tượng module (ALL_MEMBERS)
+     * - string[] = chỉ thành viên thuộc các nhóm MTE này (OWN_MTE_GROUPS; rỗng = không có nhóm nào)
+     */
+    allowedMteGroupIds: string[] | null;
+    /** groupId -> người ủy quyền (nếu quyền duyệt ở nhóm đó có được nhờ ủy quyền tạm thời) */
+    delegatedReviewByGroup?: Record<string, { memberId: string; name: string }>;
+}
+
 /** Phạm vi quản trị cấp ban (Trưởng ban HLC Fund, Mentoring, MTE, Học tập) */
 const DEPARTMENT_HEAD_SCOPES: string[] = [
     AdminScope.FUND,
@@ -75,12 +106,15 @@ export interface Capabilities {
     writeScopes: Set<string>;
     /** Hành động cấp hệ thống (GLOBAL_PERMISSIONS) */
     actions: Set<string>;
-    /** Module học tập được quản lý: null = mọi module (Admin toàn cục, Trưởng ban Học tập, Trưởng ban MTE) */
+    /** Module học tập được quản lý: null = mọi module (Admin toàn cục, Trưởng ban Học tập); còn lại là danh sách _id */
     moduleIds: string[] | null;
-    /**
-     * Là Trưởng ban (HLC Fund, Mentoring, MTE, Học tập): phạm vi quản trị cấp ban được giao trực tiếp hoặc từ chức
-     * vụ. Ví dụ: vẫn thấy số điện thoại thành viên đã chọn ẩn (cần số để làm việc).
-     */
+    /** Bản đồ quyền chi tiết theo từng moduleId */
+    moduleAccess: Record<string, EffectiveModuleAccess>;
+    /** Có quyền quản trị Thư viện sách & tài liệu (thêm/sửa/xóa/nhập/xuất) */
+    canManageLibrary: boolean;
+    /** Có quyền tạo mới module và chỉ định Admin module */
+    canCreateModule: boolean;
+    /** Là Trưởng ban (HLC Fund, Mentoring, MTE, Học tập) */
     departmentHead: boolean;
 }
 
@@ -108,8 +142,46 @@ export function onBehalfOf(
     );
 }
 
+/** Chuẩn hóa cấu hình quyền module trên 1 chức vụ (tương thích ngược với chức vụ Admin module cũ chưa có modulePermissions) */
+export function effectiveModuleGrantsOfPosition(
+    position: Pick<PositionModel, "moduleId" | "modulePermissions">,
+): ModuleRoleGrant[] {
+    if (
+        Array.isArray(position.modulePermissions) &&
+        position.modulePermissions.length > 0
+    ) {
+        return position.modulePermissions
+            .filter(
+                (item) =>
+                    item?.moduleId &&
+                    Array.isArray(item.permissions) &&
+                    item.permissions.length > 0,
+            )
+            .map((item) => ({
+                moduleId: item.moduleId,
+                permissions: item.permissions.filter((p) =>
+                    MODULE_PERMISSIONS.includes(p as ModulePermission),
+                ) as ModulePermission[],
+                scope: (item.scope === "OWN_MTE_GROUPS"
+                    ? "OWN_MTE_GROUPS"
+                    : "ALL_MEMBERS") as ModuleDataScope,
+            }))
+            .filter((item) => item.permissions.length > 0);
+    }
+    if (position.moduleId) {
+        return [
+            {
+                moduleId: position.moduleId,
+                permissions: [...DEFAULT_FULL_MODULE_PERMISSIONS],
+                scope: "ALL_MEMBERS",
+            },
+        ];
+    }
+    return [];
+}
+
 /**
- * Tra cứu nhóm và vai trò. Quyền hạn của người giữ chức lấy từ cấu hình vai trò (Position.permissions);
+ * Tra cứu nhóm và vai trò. Quyền hạn của người giữ chức lấy từ cấu hình vai trò (Position.permissions & Position.modulePermissions);
  * chức vụ có thời gian hiệu lực (startDate .. endDate, tính cả 2 đầu).
  */
 @Injectable()
@@ -130,10 +202,40 @@ export class GroupAccessService {
         private readonly permissionModel: typeof AdminPermissionModel,
         @InjectModel(GroupDelegationModel)
         private readonly delegationModel: typeof GroupDelegationModel,
+        @InjectModel(LearningModuleModel)
+        private readonly moduleModel: typeof LearningModuleModel,
     ) {}
 
     today() {
         return vnDateKey(this.timeService.now());
+    }
+
+    /** Danh sách các module học tập thường (không tính MENTORING_RECAP) */
+    async nonRecapModules() {
+        const rows = await this.moduleModel.findAll({
+            order: [
+                ["sortOrder", "ASC"],
+                ["code", "ASC"],
+            ],
+            raw: true,
+        });
+        return rows.filter((row) => row.code !== RECAP_MODULE_CODE);
+    }
+
+    /** Giải mã nhãn tiếng Việt của mã quyền (gồm cả quyền nhóm cố định và quyền ủy quyền module động) */
+    async permissionLabelMap(): Promise<Record<string, string>> {
+        const labels: Record<string, string> = { ...ROLE_PERMISSION_LABEL };
+        const modules = await this.nonRecapModules();
+        for (const mod of modules) {
+            for (const perm of [
+                ModulePermission.VIEW_MODULE_PROGRESS,
+                ModulePermission.REVIEW_SUBMISSIONS,
+            ]) {
+                const code = formatDelegatedModulePerm(perm, mod._id);
+                labels[code] = `${MODULE_PERMISSION_LABEL[perm]} · ${mod.name}`;
+            }
+        }
+        return labels;
     }
 
     /** Vai trò Leader / Phó mặc định của loại nhóm */
@@ -164,8 +266,8 @@ export class GroupAccessService {
     }
 
     /**
-     * Người đang giữ chức hôm nay. Mỗi (ban/nhóm, vai trò) chỉ 1 người: bản ghi bắt đầu muộn nhất
-     * (ngày bàn giao: người mới giữ quyền).
+     * Người đang giữ chức hôm nay. Mỗi (ban/nhóm, vai trò) có thể có nhiều người nếu là chức vụ cấp ban/module;
+     * riêng vai trò Leader / Phó nhóm trong 1 nhóm chỉ lấy người bắt đầu muộn nhất.
      */
     async activeHolders(
         where: { departmentId?: string[]; memberId?: string } = {},
@@ -183,19 +285,23 @@ export class GroupAccessService {
             ],
             raw: true,
         });
-        const seen = new Set<string>();
-        const holders = rows.filter((row) => {
-            const key = `${row.departmentId}|${row.positionId}`;
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-        });
         const positions = new Map(
-            (holders.length
+            (rows.length
                 ? await this.positionModel.findAll({
                       where: {
+                          _id: [...new Set(rows.map((row) => row.positionId))],
+                      },
+                      raw: true,
+                  })
+                : []
+            ).map((item) => [item._id, item]),
+        );
+        const depts = new Map(
+            (rows.length
+                ? await this.departmentModel.findAll({
+                      where: {
                           _id: [
-                              ...new Set(holders.map((row) => row.positionId)),
+                              ...new Set(rows.map((row) => row.departmentId)),
                           ],
                       },
                       raw: true,
@@ -203,6 +309,18 @@ export class GroupAccessService {
                 : []
             ).map((item) => [item._id, item]),
         );
+        const seenGroupRole = new Set<string>();
+        const holders = rows.filter((row) => {
+            const dept = depts.get(row.departmentId);
+            // Trong phạm vi 1 nhóm cụ thể (GROUP): mỗi vai trò chỉ 1 người giữ hiện hành.
+            // Ở cấp Ban (ví dụ nhiều người cùng giữ chức vụ Admin module / Phụ trách theo nhóm MTE): giữ tất cả!
+            if (dept?.type === DepartmentType.GROUP) {
+                const key = `${row.departmentId}|${row.positionId}`;
+                if (seenGroupRole.has(key)) return false;
+                seenGroupRole.add(key);
+            }
+            return true;
+        });
         return holders
             .filter((row) => !where.memberId || row.memberId === where.memberId)
             .map((row) => ({ ...row, position: positions.get(row.positionId) }))
@@ -247,6 +365,7 @@ export class GroupAccessService {
 
     /** Thành viên hiện tại của các nhóm */
     async currentMemberships(groupIds?: string[]) {
+        if (groupIds && !groupIds.length) return [];
         return this.membershipModel.findAll({
             where: { endDate: null, ...(groupIds && { groupId: groupIds }) },
             raw: true,
@@ -273,20 +392,80 @@ export class GroupAccessService {
      * 1. Vai trò trong nhóm (Leader, Phó nhóm...) - đúng loại nhóm của vai trò;
      * 2. Vai trò cấp ban có scopeKinds (ví dụ Phó ban MTE: mọi nhóm MTE), Trưởng ban MTE (adminScope MENTEE:
      *    mọi nhóm MTE, đủ quyền nhóm);
-     * 3. Ủy quyền tạm thời còn hiệu lực: tập con quyền của người ủy quyền trong nhóm đó.
+     * 3. Ủy quyền tạm thời còn hiệu lực: tập con quyền của người ủy quyền trong nhóm đó (bao gồm cả quyền chấm bài module).
      */
     async leadershipOf(
         memberId: string,
         includeDelegations = true,
     ): Promise<LeaderGroup[]> {
-        const holders = await this.activeHolders({ memberId });
+        const [holders, allGroups, learningModules] = await Promise.all([
+            this.activeHolders({ memberId }),
+            this.departmentModel.findAll({
+                where: { type: DepartmentType.GROUP, isActive: true },
+                order: [["code", "ASC"]],
+                raw: true,
+            }),
+            this.nonRecapModules(),
+        ]);
         const result = new Map<string, LeaderGroup>();
-        const allGroups = await this.departmentModel.findAll({
-            where: { type: DepartmentType.GROUP, isActive: true },
-            order: [["code", "ASC"]],
-            raw: true,
-        });
         const groups = new Map(allGroups.map((group) => [group._id, group]));
+        const moduleNameMap = new Map(
+            learningModules.map((mod) => [mod._id, mod.name]),
+        );
+
+        const expandGrantsToDelegatable = (
+            grants: ModuleRoleGrant[],
+        ): string[] => {
+            const codes: string[] = [];
+            for (const grant of grants) {
+                const targetIds =
+                    grant.moduleId === "*"
+                        ? learningModules.map((m) => m._id)
+                        : moduleNameMap.has(grant.moduleId)
+                          ? [grant.moduleId]
+                          : [];
+                for (const modId of targetIds) {
+                    for (const perm of grant.permissions) {
+                        if (
+                            perm === ModulePermission.VIEW_MODULE_PROGRESS ||
+                            perm === ModulePermission.REVIEW_SUBMISSIONS
+                        ) {
+                            codes.push(formatDelegatedModulePerm(perm, modId));
+                        }
+                    }
+                }
+            }
+            return [...new Set(codes)];
+        };
+
+        // Các quyền module gắn ở cấp Ban (ví dụ Chỉ định Admin module theo nhóm MTE phụ trách) áp dụng cho mọi nhóm MTE mà người này đang làm quản lý
+        const banLevelModuleDelegatables: string[] = [];
+        for (const holder of holders) {
+            if (!groups.has(holder.departmentId)) {
+                const grants = effectiveModuleGrantsOfPosition(holder.position);
+                banLevelModuleDelegatables.push(
+                    ...expandGrantsToDelegatable(grants),
+                );
+                if (
+                    holder.position.adminScope === AdminScope.MENTEE ||
+                    holder.position.adminScope === AdminScope.LEARNING
+                ) {
+                    for (const mod of learningModules) {
+                        banLevelModuleDelegatables.push(
+                            formatDelegatedModulePerm(
+                                ModulePermission.VIEW_MODULE_PROGRESS,
+                                mod._id,
+                            ),
+                            formatDelegatedModulePerm(
+                                ModulePermission.REVIEW_SUBMISSIONS,
+                                mod._id,
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+
         const merge = (
             group: DepartmentModel,
             role: { code: string; name: string },
@@ -295,13 +474,22 @@ export class GroupAccessService {
             delegator?: { memberId: string; name: string },
         ) => {
             const kind = (group.groupKind ?? GroupKind.MENTEE) as GroupKind;
-            const groupPerms = permissions.filter(
-                (item) =>
-                    GROUP_PERMISSIONS.includes(item) &&
-                    // Chấm recap chỉ có ở nhóm MTE
-                    (item !== RolePermission.SCORE_RECAP ||
-                        kind === GroupKind.MENTEE),
-            );
+            const groupPerms = permissions.filter((item) => {
+                if (GROUP_PERMISSIONS.includes(item)) {
+                    return (
+                        item !== RolePermission.SCORE_RECAP ||
+                        kind === GroupKind.MENTEE
+                    );
+                }
+                const parsedMod = parseDelegatedModulePerm(item);
+                if (parsedMod) {
+                    return (
+                        kind === GroupKind.MENTEE &&
+                        moduleNameMap.has(parsedMod.moduleId)
+                    );
+                }
+                return false;
+            });
             if (!groupPerms.length && source !== "GROUP") return;
             const existing = result.get(group._id);
             const roleKey = LEADER_CODES.includes(role.code)
@@ -337,7 +525,12 @@ export class GroupAccessService {
                 permissions: merged,
                 canReview:
                     merged.includes(RolePermission.SCORE_RECAP) ||
-                    merged.includes(RolePermission.REVIEW_FUND),
+                    merged.includes(RolePermission.REVIEW_FUND) ||
+                    merged.some(
+                        (p) =>
+                            parseDelegatedModulePerm(p)?.permission ===
+                            ModulePermission.REVIEW_SUBMISSIONS,
+                    ),
                 ...(Object.keys(delegatedFrom).length && { delegatedFrom }),
                 source:
                     existing?.source === "GROUP" || source === "GROUP"
@@ -345,34 +538,52 @@ export class GroupAccessService {
                         : (existing?.source ?? source),
             });
         };
+
         for (const holder of holders) {
             const group = groups.get(holder.departmentId);
             const permissions = (holder.position.permissions ?? []) as string[];
+            const roleModulePerms = expandGrantsToDelegatable(
+                effectiveModuleGrantsOfPosition(holder.position),
+            );
             if (group) {
                 const kind = group.groupKind ?? GroupKind.MENTEE;
-                // Vai trò phải thuộc đúng loại nhóm
                 if (
                     holder.position.groupKind &&
                     holder.position.groupKind !== kind
                 )
                     continue;
-                merge(group, holder.position, permissions, "GROUP");
+                const combinedPerms =
+                    kind === GroupKind.MENTEE
+                        ? [
+                              ...permissions,
+                              ...roleModulePerms,
+                              ...banLevelModuleDelegatables,
+                          ]
+                        : permissions;
+                merge(group, holder.position, combinedPerms, "GROUP");
                 continue;
             }
             // Vai trò cấp ban
             const kinds = new Set<string>(
                 (holder.position.scopeKinds ?? []) as string[],
             );
-            let perms = permissions;
+            let perms = [...permissions, ...roleModulePerms];
             if (holder.position.adminScope === AdminScope.MENTEE) {
                 kinds.add(GroupKind.MENTEE);
-                perms = [...new Set([...perms, ...GROUP_PERMISSIONS])];
+                perms = [
+                    ...new Set([
+                        ...perms,
+                        ...GROUP_PERMISSIONS,
+                        ...banLevelModuleDelegatables,
+                    ]),
+                ];
             }
             if (!kinds.size) continue;
-            for (const group of allGroups)
-                if (kinds.has(group.groupKind ?? GroupKind.MENTEE))
-                    merge(group, holder.position, perms, "BAN");
+            for (const grp of allGroups)
+                if (kinds.has(grp.groupKind ?? GroupKind.MENTEE))
+                    merge(grp, holder.position, perms, "BAN");
         }
+
         if (includeDelegations) {
             const today = this.today();
             const delegations = await this.delegationModel.findAll({
@@ -387,7 +598,6 @@ export class GroupAccessService {
             for (const row of delegations) {
                 const group = groups.get(row.groupId);
                 if (!group) continue;
-                // Chỉ trong phạm vi quyền hiện có của người ủy quyền ở nhóm đó (không ủy quyền lại)
                 const own = (
                     await this.leadershipOf(row.fromMemberId, false)
                 ).find((item) => item._id === row.groupId);
@@ -409,7 +619,26 @@ export class GroupAccessService {
                 );
             }
         }
-        return [...result.values()];
+
+        const labelOf = (permCode: string): string => {
+            if (ROLE_PERMISSION_LABEL[permCode])
+                return ROLE_PERMISSION_LABEL[permCode];
+            const parsed = parseDelegatedModulePerm(permCode);
+            if (parsed) {
+                const modName =
+                    moduleNameMap.get(parsed.moduleId) ?? parsed.moduleId;
+                return `${MODULE_PERMISSION_LABEL[parsed.permission]} · ${modName}`;
+            }
+            return permCode;
+        };
+
+        return [...result.values()].map((item) => ({
+            ...item,
+            permissionOptions: item.permissions.map((value) => ({
+                value,
+                label: labelOf(value),
+            })),
+        }));
     }
 
     /** Quyền quản trị hệ thống có được từ vai trò đang giữ (Position.adminScope) */
@@ -424,15 +653,31 @@ export class GroupAccessService {
     }
 
     /**
-     * Quyền tổng hợp: phạm vi quản trị (cấp trực tiếp hoặc từ chức vụ, kèm phạm vi bao hàm) và hành động
-     * cấp hệ thống (từ chức vụ).
-     * - Trưởng ban HLC Fund (phạm vi FUND) và quyền POINT cấp trực tiếp: toàn quyền thu chi (chốt kỳ, sửa điểm,
-     *   xem bảng chi trả, xác nhận đã chi).
-     * - Trưởng ban MTE chỉ XEM bảng điểm phụ cấp; muốn sửa điểm phải gửi đề xuất cho Trưởng ban HLC Fund.
+     * Quyền tổng hợp của tài khoản, bao gồm cả bản đồ quyền động trên từng module học tập (`moduleAccess`)
+     * và quyền quản lý thư viện (`canManageLibrary`).
      */
     async capabilities(user: Pick<User, "_id" | "systemRole">) {
         const all = Object.values(AdminScope) as string[];
-        if (user.systemRole === SystemRole.ADMIN)
+        const allModules = await this.moduleModel.findAll({
+            order: [
+                ["sortOrder", "ASC"],
+                ["code", "ASC"],
+            ],
+            raw: true,
+        });
+        const nonRecapIds = allModules
+            .filter((m) => m.code !== RECAP_MODULE_CODE)
+            .map((m) => m._id);
+
+        if (user.systemRole === SystemRole.ADMIN) {
+            const fullAccess: Record<string, EffectiveModuleAccess> = {};
+            for (const mod of allModules) {
+                fullAccess[mod._id] = {
+                    moduleId: mod._id,
+                    permissions: [...MODULE_PERMISSIONS],
+                    allowedMteGroupIds: null,
+                };
+            }
             return {
                 superAdmin: true,
                 memberId: null,
@@ -440,23 +685,49 @@ export class GroupAccessService {
                 writeScopes: new Set(all),
                 actions: new Set(GLOBAL_PERMISSIONS),
                 moduleIds: null,
+                moduleAccess: fullAccess,
+                canManageLibrary: true,
+                canCreateModule: true,
                 departmentHead: true,
             } as Capabilities;
+        }
+
         const grants = await this.permissionModel.findAll({
             where: { userId: user._id },
             raw: true,
         });
         const member = await this.memberOfUser(user);
-        const holders = member
-            ? await this.activeHolders({ memberId: member._id })
-            : [];
-        const scopes = new Set<string>([
-            ...grants.map((row) => row.scope as string),
-            ...holders.map((row) => row.position.adminScope).filter(Boolean),
+        const [holders, allGroups, leaderGroups] = await Promise.all([
+            member ? this.activeHolders({ memberId: member._id }) : [],
+            this.departmentModel.findAll({
+                where: { type: DepartmentType.GROUP, isActive: true },
+                raw: true,
+            }),
+            member ? this.leadershipOf(member._id, true) : [],
         ]);
+        const groupMap = new Map(allGroups.map((g) => [g._id, g]));
+        const ownManagedMteGroupIds = leaderGroups
+            .filter(
+                (g) =>
+                    g.groupKind === GroupKind.MENTEE &&
+                    (g.source === "GROUP" || g.source === "BAN"),
+            )
+            .map((g) => g._id);
+
+        const directScopes = new Set<string>([
+            ...grants.map((row) => row.scope as string),
+            ...holders
+                .map((row) => row.position.adminScope)
+                .filter(
+                    (s): s is string =>
+                        Boolean(s) && s !== AdminScope.LEARNING_MODULE,
+                ),
+        ]);
+        const scopes = new Set<string>(directScopes);
         for (const scope of [...scopes])
             for (const implied of SCOPE_IMPLIES[scope] ?? [])
                 scopes.add(implied);
+
         const actions = new Set<string>(
             holders.flatMap((row) =>
                 ((row.position.permissions ?? []) as string[]).filter((item) =>
@@ -464,15 +735,10 @@ export class GroupAccessService {
                 ),
             ),
         );
-        const directScopes = new Set<string>([
-            ...grants.map((row) => row.scope as string),
-            ...holders.map((row) => row.position.adminScope).filter(Boolean),
-        ]);
-        // Toàn quyền thu chi: Trưởng ban HLC Fund và Admin điểm (cấp trực tiếp)
         if (
             directScopes.has(AdminScope.FUND) ||
             directScopes.has(AdminScope.POINT)
-        )
+        ) {
             for (const item of [
                 RolePermission.LOCK_PERIOD,
                 RolePermission.EDIT_POINTS,
@@ -480,10 +746,9 @@ export class GroupAccessService {
                 RolePermission.CONFIRM_PAYOUT,
             ])
                 actions.add(item);
-        // Trưởng ban MTE: xem bảng điểm phụ cấp để đề xuất, không tự sửa / chốt
+        }
         if (scopes.has(AdminScope.MENTEE))
             actions.add(RolePermission.VIEW_PAYOUT);
-        // Có quyền thao tác trên bảng phụ cấp thì vào được màn hình điểm phụ cấp
         if (
             actions.has(RolePermission.CONFIRM_PAYOUT) ||
             actions.has(RolePermission.LOCK_PERIOD) ||
@@ -491,28 +756,197 @@ export class GroupAccessService {
             actions.has(RolePermission.VIEW_PAYOUT)
         )
             scopes.add(AdminScope.POINT);
-        const moduleIds = scopes.has(AdminScope.LEARNING)
+
+        // ---- Tính toán quyền chi tiết trên từng module học tập ----
+        const accMap = new Map<
+            string,
+            {
+                perms: Set<ModulePermission>;
+                unrestricted: boolean;
+                mteGroupIds: Set<string>;
+                delegatedReviewByGroup: Record<
+                    string,
+                    { memberId: string; name: string }
+                >;
+            }
+        >();
+        const ensureEntry = (modId: string) => {
+            let entry = accMap.get(modId);
+            if (!entry) {
+                entry = {
+                    perms: new Set(),
+                    unrestricted: false,
+                    mteGroupIds: new Set(),
+                    delegatedReviewByGroup: {},
+                };
+                accMap.set(modId, entry);
+            }
+            return entry;
+        };
+
+        let canManageLibrary = false;
+        const isLearningHead = directScopes.has(AdminScope.LEARNING);
+        const isMenteeHead = directScopes.has(AdminScope.MENTEE);
+
+        // 1. Trưởng ban Học tập: toàn quyền trên mọi module + thư viện
+        if (isLearningHead) {
+            canManageLibrary = true;
+            for (const mod of allModules) {
+                const entry = ensureEntry(mod._id);
+                entry.unrestricted = true;
+                for (const p of MODULE_PERMISSIONS) entry.perms.add(p);
+            }
+        }
+
+        // 2. Trưởng ban MTE: xem tiến độ & chấm bài trên mọi nhóm MTE (không sửa cấu hình / thư viện trừ khi cấp thêm)
+        if (isMenteeHead) {
+            for (const mod of allModules) {
+                const entry = ensureEntry(mod._id);
+                entry.unrestricted = true;
+                entry.perms.add(ModulePermission.VIEW_MODULE_PROGRESS);
+                entry.perms.add(ModulePermission.REVIEW_SUBMISSIONS);
+            }
+        }
+
+        // 3. Quyền cấp trực tiếp trong bảng AdminPermission (tương thích dữ liệu cũ)
+        for (const grantRow of grants) {
+            if (
+                grantRow.scope === AdminScope.LEARNING_MODULE &&
+                grantRow.moduleId
+            ) {
+                const entry = ensureEntry(grantRow.moduleId);
+                entry.unrestricted = true;
+                for (const p of DEFAULT_FULL_MODULE_PERMISSIONS)
+                    entry.perms.add(p);
+            }
+        }
+
+        // 4. Từ tất cả chức vụ đang giữ (Position.modulePermissions / Position.moduleId)
+        for (const holder of holders) {
+            const modGrants = effectiveModuleGrantsOfPosition(holder.position);
+            if (!modGrants.length) continue;
+            const holderGroup = groupMap.get(holder.departmentId);
+            for (const mg of modGrants) {
+                if (mg.permissions.includes(ModulePermission.MANAGE_LIBRARY)) {
+                    canManageLibrary = true;
+                }
+                const targetModIds =
+                    mg.moduleId === "*" ? nonRecapIds : [mg.moduleId];
+                for (const modId of targetModIds) {
+                    const entry = ensureEntry(modId);
+                    for (const p of mg.permissions) entry.perms.add(p);
+                    if (mg.scope === "ALL_MEMBERS") {
+                        entry.unrestricted = true;
+                    } else {
+                        // Phạm vi nhóm MTE của mình:
+                        // - Nếu chức vụ gán trực tiếp ở 1 nhóm MTE cụ thể -> thêm đúng nhóm MTE đó (giữ nhiều nhóm sẽ tự gộp đủ)
+                        // - Nếu chức vụ gán ở cấp Ban (VD: Phụ trách module theo nhóm MTE) -> gộp tất cả các nhóm MTE người này phụ trách
+                        if (
+                            holderGroup &&
+                            (holderGroup.groupKind ?? GroupKind.MENTEE) ===
+                                GroupKind.MENTEE
+                        ) {
+                            entry.mteGroupIds.add(holderGroup._id);
+                        } else {
+                            for (const gid of ownManagedMteGroupIds)
+                                entry.mteGroupIds.add(gid);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Từ ủy quyền tạm thời ở các nhóm MTE (GroupDelegation)
+        for (const lg of leaderGroups) {
+            if (lg.groupKind !== GroupKind.MENTEE) continue;
+            for (const permCode of lg.permissions) {
+                const parsed = parseDelegatedModulePerm(permCode);
+                if (!parsed) continue;
+                const entry = ensureEntry(parsed.moduleId);
+                entry.perms.add(parsed.permission);
+                entry.mteGroupIds.add(lg._id);
+                if (
+                    parsed.permission === ModulePermission.REVIEW_SUBMISSIONS &&
+                    lg.delegatedFrom?.[permCode]
+                ) {
+                    entry.delegatedReviewByGroup[lg._id] =
+                        lg.delegatedFrom[permCode];
+                }
+            }
+        }
+
+        // 6. Module MENTORING_RECAP: nếu người dùng có quyền xem/chấm recap ở ít nhất 1 nhóm MTE (hoặc MENTORING_VIEW)
+        const recapMod = allModules.find((m) => m.code === RECAP_MODULE_CODE);
+        const canScoreAnyRecap = leaderGroups.some((g) =>
+            g.permissions.includes(RolePermission.SCORE_RECAP),
+        );
+        if (recapMod && (canScoreAnyRecap || isLearningHead || isMenteeHead)) {
+            const entry = ensureEntry(recapMod._id);
+            entry.perms.add(ModulePermission.REVIEW_SUBMISSIONS);
+            entry.perms.add(ModulePermission.VIEW_MODULE_PROGRESS);
+            if (isLearningHead || isMenteeHead) {
+                entry.unrestricted = true;
+            } else {
+                for (const lg of leaderGroups) {
+                    if (lg.permissions.includes(RolePermission.SCORE_RECAP))
+                        entry.mteGroupIds.add(lg._id);
+                }
+            }
+        }
+
+        const moduleAccess: Record<string, EffectiveModuleAccess> = {};
+        let hasAnyModuleRead = canManageLibrary;
+        let hasAnyModuleWrite = canManageLibrary;
+        for (const [modId, entry] of accMap.entries()) {
+            const permissions = [...entry.perms];
+            if (!permissions.length) continue;
+            // Nếu chỉ có quyền phạm vi OWN_MTE_GROUPS mà không phụ trách nhóm MTE nào -> không có quyền xem/duyệt thực tế
+            // trừ khi có quyền cấu hình cấp module (EDIT_MODULE_CONFIG / MANAGE_AUDIENCE / MANAGE_LIBRARY)
+            const hasConfigPerm = permissions.some((p) =>
+                [
+                    ModulePermission.EDIT_MODULE_CONFIG,
+                    ModulePermission.MANAGE_AUDIENCE,
+                    ModulePermission.MANAGE_LIBRARY,
+                ].includes(p),
+            );
+            if (
+                !entry.unrestricted &&
+                entry.mteGroupIds.size === 0 &&
+                !hasConfigPerm
+            ) {
+                continue;
+            }
+            hasAnyModuleRead = true;
+            if (
+                permissions.some((p) =>
+                    [
+                        ModulePermission.REVIEW_SUBMISSIONS,
+                        ModulePermission.MANAGE_AUDIENCE,
+                        ModulePermission.EDIT_MODULE_CONFIG,
+                        ModulePermission.MANAGE_LIBRARY,
+                    ].includes(p),
+                )
+            ) {
+                hasAnyModuleWrite = true;
+            }
+            moduleAccess[modId] = {
+                moduleId: modId,
+                permissions,
+                allowedMteGroupIds: entry.unrestricted
+                    ? null
+                    : [...entry.mteGroupIds],
+                ...(Object.keys(entry.delegatedReviewByGroup).length > 0 && {
+                    delegatedReviewByGroup: entry.delegatedReviewByGroup,
+                }),
+            };
+        }
+
+        const moduleIds = isLearningHead
             ? null
-            : [
-                  ...new Set([
-                      ...grants
-                          .filter(
-                              (row) => row.scope === AdminScope.LEARNING_MODULE,
-                          )
-                          .map((row) => row.moduleId),
-                      ...holders
-                          .filter(
-                              (row) =>
-                                  row.position.adminScope ===
-                                  AdminScope.LEARNING_MODULE,
-                          )
-                          .map((row) => row.position.moduleId),
-                  ]),
-              ].filter(Boolean);
-        // Admin module học tập nhỏ vào được màn hình học tập
-        if (moduleIds?.length) scopes.add(AdminScope.LEARNING_MODULE);
-        // Phạm vi có quyền GHI: được cấp thật sự (trực tiếp / chức vụ) và phạm vi bao hàm quyền ghi. Phạm vi chỉ XEM
-        // (POINT của Trưởng ban MTE, MENTORING_VIEW) không nằm ở đây nên không ghi được qua các API CRUD chung.
+            : Object.keys(moduleAccess);
+
+        if (hasAnyModuleRead) scopes.add(AdminScope.LEARNING_MODULE);
+
         const writeScopes = new Set<string>(directScopes);
         for (const scope of [...directScopes])
             for (const implied of SCOPE_WRITE_IMPLIES[scope] ?? [])
@@ -523,7 +957,8 @@ export class GroupAccessService {
             actions.has(RolePermission.CONFIRM_PAYOUT)
         )
             writeScopes.add(AdminScope.POINT);
-        if (moduleIds?.length) writeScopes.add(AdminScope.LEARNING_MODULE);
+        if (hasAnyModuleWrite) writeScopes.add(AdminScope.LEARNING_MODULE);
+
         return {
             superAdmin: false,
             memberId: member?._id ?? null,
@@ -531,6 +966,9 @@ export class GroupAccessService {
             writeScopes,
             actions,
             moduleIds,
+            moduleAccess,
+            canManageLibrary,
+            canCreateModule: isLearningHead,
             departmentHead: DEPARTMENT_HEAD_SCOPES.some((scope) =>
                 directScopes.has(scope),
             ),

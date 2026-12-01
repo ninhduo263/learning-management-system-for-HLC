@@ -60,7 +60,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const [scopes, setScopes] = useState<AdminScope[]>([]);
   const [isGroupLeader, setIsGroupLeader] = useState(false);
   const [actions, setActions] = useState<string[]>([]);
-  const [moduleIds, setModuleIds] = useState<string[] | null>([]);
+  const [canViewLearningAvg, setCanViewLearningAvg] = useState(false);
   const [proposalAbility, setProposalAbility] = useState({ canPropose: 0, canDecide: 0, pending: 0 });
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const { message, modal } = App.useApp();
@@ -97,7 +97,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
       setScopes([]);
       setIsGroupLeader(false);
       setActions([]);
-      setModuleIds([]);
+      setCanViewLearningAvg(false);
       setProposalAbility({ canPropose: 0, canDecide: 0, pending: 0 });
       setMustChangePassword(false);
       setCanApproveProfile(false);
@@ -154,7 +154,8 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
       setScopes(access.scopes);
       setIsGroupLeader(access.leaderGroups.length > 0);
       setActions(access.actions ?? []);
-      setModuleIds(access.moduleIds);
+      const hasProgressPerm = Object.values(access.moduleAccess ?? {}).some((m) => m.permissions.includes('VIEW_MODULE_PROGRESS'));
+      setCanViewLearningAvg(access.scopes.includes('LEARNING') || hasProgressPerm);
       setMustChangePassword(Boolean(access.mustChangePassword));
     }).catch(() => undefined);
     void refresh();
@@ -237,7 +238,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     scopes.includes('FUND') && { key: 'admin-fund', icon: <WalletOutlined />, label: 'Duyệt HLC Fund' },
     scopes.includes('LEARNING_MODULE') && { key: 'admin-modules', icon: <BookOutlined />, label: 'Quản lý module' },
     (scopes.includes('MENTEE') || actions.includes('VIEW_ACTIVITY_LOG')) && { key: 'admin-organization', icon: <ApartmentOutlined />, label: scopes.includes('MENTEE') ? 'Nhóm MTE' : 'Nhật ký thao tác' },
-    (scopes.includes('LEARNING') || Boolean(moduleIds?.length)) && { key: 'learning-dashboard', icon: <BarChartOutlined />, label: 'Điểm học tập TB' },
+    canViewLearningAvg && { key: 'learning-dashboard', icon: <BarChartOutlined />, label: 'Điểm học tập TB' },
     (proposalAbility.canPropose > 0 || proposalAbility.canDecide > 0) && { key: 'proposals', icon: <AuditOutlined />, label: proposalLabel('Đề xuất') },
     canApproveProfile && { key: 'profile-approvals', icon: <SafetyCertificateOutlined />, label: profileApprovalLabel },
   ] as (MenuEntry | false)[]).filter((item): item is MenuEntry => Boolean(item));
