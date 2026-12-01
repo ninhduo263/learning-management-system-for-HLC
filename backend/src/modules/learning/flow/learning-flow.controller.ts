@@ -131,7 +131,11 @@ export class LearningFlowController {
     @AllowSystemRoles(SystemRole.ADMIN)
     @AllowAdminScope(AdminScope.LEARNING_MODULE)
     async getAudience(@ReqUser() user: User, @Param("id") id: string) {
-        await this.flowService.assertCanManage(user, id);
+        await this.flowService.assertModulePermission(
+            user,
+            id,
+            ModulePermission.MANAGE_AUDIENCE,
+        );
         return this.audience.get(id);
     }
 

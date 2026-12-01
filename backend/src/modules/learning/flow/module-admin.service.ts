@@ -2,7 +2,7 @@ import { ApiError } from "@config/exception/api-error";
 import { ActivityLogService } from "@module/activity-log/activity-log.service";
 import { MemberModel } from "@module/member/models/member.model";
 import {
-    DEFAULT_FULL_MODULE_PERMISSIONS,
+    SUGGESTED_MODULE_ADMIN_PERMISSIONS,
     DEFAULT_GROUP_MODULE_PERMISSIONS,
     GroupKind,
     MODULE_PERMISSIONS,
@@ -137,7 +137,7 @@ export class ModuleAdminService {
             permissions,
             fullPos
                 ? moduleRoleConfigOf(fullPos).permissions
-                : DEFAULT_FULL_MODULE_PERMISSIONS,
+                : SUGGESTED_MODULE_ADMIN_PERMISSIONS,
         );
         const currentScope = fullPos
             ? moduleRoleConfigOf(fullPos).scope
@@ -390,7 +390,7 @@ export class ModuleAdminService {
         const [fullData, groupData] = await Promise.all([
             loadHolders(
                 fullPos,
-                DEFAULT_FULL_MODULE_PERMISSIONS,
+                SUGGESTED_MODULE_ADMIN_PERMISSIONS,
                 "ALL_MEMBERS",
             ),
             loadHolders(

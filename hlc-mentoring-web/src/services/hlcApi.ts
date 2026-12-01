@@ -543,11 +543,11 @@ export const MODULE_PERMISSIONS: ModulePermissionCode[] = [
   'MANAGE_LIBRARY'
 ];
 
+/** Gợi ý khi chỉ định mới: Sửa cấu hình và Quản lý thư viện phải chủ động tích thêm */
 export const DEFAULT_FULL_MODULE_PERMISSIONS: ModulePermissionCode[] = [
   'VIEW_MODULE_PROGRESS',
   'REVIEW_SUBMISSIONS',
-  'MANAGE_AUDIENCE',
-  'EDIT_MODULE_CONFIG'
+  'MANAGE_AUDIENCE'
 ];
 
 export const DEFAULT_GROUP_MODULE_PERMISSIONS: ModulePermissionCode[] = [

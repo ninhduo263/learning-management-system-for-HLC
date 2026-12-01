@@ -73,7 +73,14 @@ export const MODULE_PERMISSIONS: ModulePermission[] = [
     ModulePermission.MANAGE_LIBRARY,
 ];
 
-/** Quyền mặc định cho Admin module toàn cục khi tạo mới hoặc migrate từ dữ liệu cũ */
+/** Gợi ý khi chỉ định mới Admin module toàn cục: Sửa cấu hình và Quản lý thư viện phải chủ động tích thêm */
+export const SUGGESTED_MODULE_ADMIN_PERMISSIONS: ModulePermission[] = [
+    ModulePermission.VIEW_MODULE_PROGRESS,
+    ModulePermission.REVIEW_SUBMISSIONS,
+    ModulePermission.MANAGE_AUDIENCE,
+];
+
+/** Quyền của Admin module toàn cục migrate từ dữ liệu cũ (trước khi tách quyền con) */
 export const DEFAULT_FULL_MODULE_PERMISSIONS: ModulePermission[] = [
     ModulePermission.VIEW_MODULE_PROGRESS,
     ModulePermission.REVIEW_SUBMISSIONS,
