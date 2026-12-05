@@ -381,3 +381,18 @@ Hủy duyệt khoản 50k của Mentee 1 rồi tính lại thì điểm quỹ t�
 6. **Quyền theo từng module học tập:** guard hiện chỉ biết "có quyền module học tập nào đó", chưa so được với `moduleId` của bản ghi. Vì vậy CRUD học tập vẫn chỉ cho Admin tổng; quyền theo đúng module sẽ làm cùng API nghiệp vụ.
 7. **Quyền đọc file:** `GET /file/:id/:name` của base đang công khai (base có ghi chú `TODO: Phân quyền đọc file`). Ai có link là xem được ảnh minh chứng.
 8. **Ngày giả lập:** mọi chỗ cần "bây giờ" (trạng thái mentoring, quyền sửa lịch, tính lại điểm) đều nhận `now` từ service (`getCurrentTime()`), không gọi `now()` trong SQL.
+
+
+---
+
+## 10. Cập nhật thiết kế CSDL đợt 12/2026
+
+Các mở rộng schema đã triển khai trong PostgreSQL/Sequelize (tương thích ngược hoàn toàn với dữ liệu hiện có):
+
+| Bảng / Đối tượng | Thay đổi schema | Mục đích nghiệp vụ |
+|---|---|---|
+| **`MentoringWatchList`** *(bảng mới)* | `_id`, `name`, `targetType` (`MENTEE`/`MENTOR`), `pairIds` (đúng 3 cặp), `viewerIds` (tối đa 12 người), `startDate`, `endDate`, `endedAt`, `createdBy`, `updatedBy` | Lưu danh sách chỉ định theo dõi trạng thái 3 cặp Mentoring ở chế độ chỉ xem; kiểm soát hiệu lực theo ngày và thu hồi tức thời qua `endedAt`. |
+| **`Position`** *(mở rộng)* | Thêm `moduleId`, `modulePermissions` (JSONB mảng 5 quyền con), `scopeKinds` (`ALL_MODULE` / `OWN_MTE_GROUPS`) | Ánh xạ 2 chiều quyền động từng module học tập sang danh mục chức vụ, cho phép chỉnh sửa trực tiếp trong *Chức vụ & quyền* và lọc phạm vi theo hợp các nhóm MTE phụ trách. |
+| **`ModuleAudience`** *(mở rộng)* | Gán đối tượng tham gia module theo từng thành viên hoặc theo nhóm (`audienceMode = ALL | SELECTED`) | Người không được gán không thấy module và không bị tính thiếu bài. |
+| **`User`** *(mở rộng)* | Thêm `isSuperAdmin`, `mustChangePassword`, `passwordChangedAt`, `passwordResetAt`, `disabledAt` | Tách biệt **Admin vận hành** và **Super Admin khẩn cấp** (`break-glass.js`), bắt buộc đổi mật khẩu tạm ở lần đăng nhập đầu và thu hồi phiên khi đổi mật khẩu. |
+| **`ActivityLog`** *(mở rộng)* | Ghi nhận bổ sung các sự kiện bảo mật (`EMERGENCY_LOGIN`, `ADMIN_PASSWORD_RESET`, `ADMIN_CREATED`, `ADMIN_DISABLED`, `WATCH_LIST_*`) | Hiển thị công khai trong **Tài khoản & bảo mật → Nhật ký bảo mật** và lịch sử danh sách theo dõi cặp. |

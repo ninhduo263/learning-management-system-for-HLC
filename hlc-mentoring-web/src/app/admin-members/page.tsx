@@ -37,6 +37,7 @@ export default function AdminMembersPage() {
   const [mentors, setMentors] = useState<MemberView[]>([]);
   const [mentees, setMentees] = useState<MemberView[]>([]);
   const [importing, setImporting] = useState(false);
+  const [exportingMembers, setExportingMembers] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [editingMember, setEditingMember] = useState<string | null>(null);
@@ -81,17 +82,34 @@ export default function AdminMembersPage() {
     setImporting(true);
     try {
       const result = await memberApi.importFile(file);
-      modal.info({
+      const hasChanges = result.created > 0 || result.updated > 0;
+      const openDialog = result.failed > 0 && !hasChanges ? modal.warning : modal.info;
+      openDialog({
         title: 'Kết quả import thành viên',
-        width: 640,
+        width: 680,
         content: (
-          <div>
-            <p>Tạo mới {result.created}, cập nhật {result.updated}{result.failed ? `, lỗi ${result.failed} dòng` : ''}.</p>
-            {result.errors.length > 0 && <ul className="ml-4 list-disc">{result.errors.slice(0, 30).map((item) => <li key={`${item.sheet}-${item.row}`}>{item.sheet} dòng {item.row}: {item.message}</li>)}</ul>}
+          <div className="space-y-2">
+            <p className="!mb-0">
+              Tạo mới <strong>{result.created}</strong>, cập nhật <strong>{result.updated}</strong>
+              {result.failed ? <>, lỗi <strong>{result.failed}</strong> dòng</> : ''}.
+            </p>
+            {result.errors.length > 0 && (
+              <ul className="ml-4 max-h-64 list-disc overflow-y-auto text-sm">
+                {result.errors.slice(0, 50).map((item, idx) => (
+                  <li key={`${item.sheet}-${item.row}-${idx}`}>
+                    {item.sheet} dòng {item.row}: {item.message}
+                  </li>
+                ))}
+                {result.errors.length > 50 && <li>… và {result.errors.length - 50} dòng lỗi khác</li>}
+              </ul>
+            )}
           </div>
         )
       });
-      if (membersVisible) await loadMembers();
+      if (hasChanges) {
+        setMembersVisible(true);
+        await loadMembers();
+      }
     } catch (error) {
       message.error(errorMessage(error, 'Không thể import thành viên'));
     } finally {
@@ -244,23 +262,35 @@ export default function AdminMembersPage() {
             {isSuperAdmin && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>Thêm thành viên</Button>}
             <Button icon={<UserAddOutlined />} onClick={() => setAccountModalOpen(true)}>Tạo tài khoản</Button>
             <Dropdown
+              trigger={['click']}
+              disabled={exportingMembers}
               menu={{
                 items: [
                   { key: 'MENTEE', label: 'Xuất danh sách Mentee (MTE)' },
                   { key: 'MENTOR', label: 'Xuất danh sách Mentor (MTO)' },
-                  { key: 'ALL', label: 'Xuất cả MTE và MTO' }
+                  { key: 'ALL', label: 'Xuất cả MTE và MTO' },
+                  { type: 'divider' },
+                  { key: 'TEMPLATE', label: 'Tải file mẫu import (.xlsx)' }
                 ],
                 onClick: async ({ key }) => {
+                  setExportingMembers(true);
                   try {
-                    await memberExportApi.download(key === 'ALL' ? undefined : (key as 'MENTEE' | 'MENTOR'));
-                    message.success('Đã xuất file. Việc xuất được ghi vào nhật ký.');
+                    if (key === 'TEMPLATE') {
+                      await memberExportApi.downloadTemplate();
+                      message.success('Đã tải file mẫu import thành viên.');
+                    } else {
+                      await memberExportApi.download(key === 'ALL' ? undefined : (key as 'MENTEE' | 'MENTOR'));
+                      message.success('Đã xuất file. Việc xuất được ghi vào nhật ký.');
+                    }
                   } catch (error) {
-                    message.error(errorMessage(error, 'Không xuất được danh sách'));
+                    message.error(errorMessage(error, 'Không xuất được file'));
+                  } finally {
+                    setExportingMembers(false);
                   }
                 }
               }}
             >
-              <Button icon={<DownloadOutlined />}>Xuất xlsx đầy đủ</Button>
+              <Button icon={<DownloadOutlined />} loading={exportingMembers}>Xuất xlsx / File mẫu</Button>
             </Dropdown>
             <Button type="primary" onClick={() => { const next = !membersVisible; setMembersVisible(next); if (next) void loadMembers(); }}>
               {membersVisible ? 'Ẩn danh sách thành viên' : 'Xem danh sách thành viên'}
@@ -270,7 +300,7 @@ export default function AdminMembersPage() {
       >
         {!membersVisible ? (
           <Typography.Text type="secondary">
-            Bấm “Xem danh sách thành viên” để tải danh sách Mentor và Mentee. File import dùng các cột: HLC ID, HỌ VÀ TÊN, NGÀY SINH, SĐT, EMAIL, SỐ TÀI KHOẢN, NGÂN HÀNG, PROFILE…
+            Bấm “Xem danh sách thành viên” để tải danh sách Mentor và Mentee. Bạn có thể bấm “Xuất xlsx / File mẫu” để xuất danh sách hiện tại hoặc tải file mẫu, chỉnh sửa trên Excel rồi bấm “Import Excel thành viên” để cập nhật hàng loạt (các cột không có trong file sẽ được giữ nguyên dữ liệu cũ).
           </Typography.Text>
         ) : (
           <Tabs items={[

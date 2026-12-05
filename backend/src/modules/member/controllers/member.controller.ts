@@ -134,10 +134,16 @@ export class MemberController extends BaseControllerFactory<Member>(
     @UseInterceptors(
         FileInterceptor("file", { limits: { fileSize: 5 * 1024 * 1024 } }),
     )
-    importFile(@UploadedFile() file: Express.Multer.File) {
+    importFile(
+        @ReqUser() user: User,
+        @UploadedFile() file: Express.Multer.File,
+    ) {
         if (!file?.buffer?.length)
             throw ApiError.BadRequest("error-import-file-invalid");
-        return this.memberToolsService.importFile(file.buffer);
+        return this.memberToolsService.importFile(file.buffer, {
+            user,
+            originalName: file.originalname,
+        });
     }
 
     @Post("accounts/generate")

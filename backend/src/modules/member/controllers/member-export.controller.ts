@@ -33,4 +33,19 @@ export class MemberExportController {
         );
         res.send(buffer);
     }
+
+    /** Tải file Excel mẫu chuẩn cho chức năng Import thành viên */
+    @Get("template.xlsx")
+    async template(@ReqUser() user: User, @Res() res: Response) {
+        const { fileName, buffer } = await this.exportService.template(user);
+        res.setHeader(
+            "Content-Type",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        );
+        res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="${fileName}"`,
+        );
+        res.send(buffer);
+    }
 }

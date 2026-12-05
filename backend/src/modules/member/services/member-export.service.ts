@@ -180,10 +180,47 @@ export class MemberExportService {
                 : "",
             "Ghi chú": member.note ?? "",
         }));
-        const sheet = XLSX.utils.json_to_sheet(rows);
-        const header = Object.keys(rows[0] ?? { STT: "" });
+        const header = [
+            "STT",
+            "Mã thành viên",
+            "Họ và tên",
+            "Đối tượng",
+            "Trạng thái",
+            "Giới tính",
+            ...(personal
+                ? [
+                      "Ngày sinh",
+                      "Số điện thoại",
+                      "Email",
+                      "Quê quán",
+                      "Địa chỉ (tỉnh, thành phố)",
+                      "Địa chỉ cũ (nhập tự do)",
+                      "Số tài khoản",
+                      ...(caps.superAdmin ? ["Số CCCD"] : []),
+                      "Ngân hàng",
+                  ]
+                : []),
+            "Ngành học",
+            "Ngành nghề",
+            "Link profile",
+            "Nhóm MTE",
+            "Nhóm HLC Fund",
+            "Chức vụ đang giữ",
+            "Ngày tham gia",
+            "Bắt đầu phụ cấp",
+            "Diện phụ cấp sinh hoạt",
+            "Cần chọn lại tỉnh",
+            "Ghi chú",
+        ];
+        const sheet = XLSX.utils.json_to_sheet(rows, { header });
+        this.formatTextColumns(sheet, header, rows.length, [
+            "Mã thành viên",
+            "Số điện thoại",
+            "Số tài khoản",
+            "Số CCCD",
+        ]);
         sheet["!cols"] = header.map((key) => ({
-            wch: Math.min(Math.max(key.length + 2, 10), 40),
+            wch: Math.min(Math.max(key.length + 4, 12), 40),
         }));
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, sheet, "Thanh vien");
@@ -200,5 +237,167 @@ export class MemberExportService {
             detail: { memberType: type ?? "ALL", count: rows.length, personal },
         });
         return { fileName, buffer };
+    }
+
+    /** Xuất file Excel mẫu dùng để import/cập nhật hàng loạt thành viên */
+    async template(user: User) {
+        const caps = await this.groupAccess.capabilities(user);
+        if (!caps.superAdmin)
+            throw ApiError.Forbidden("error-action-forbidden");
+        const header = [
+            "Mã thành viên",
+            "Họ và tên",
+            "Giới tính",
+            "Ngày sinh",
+            "Số điện thoại",
+            "Email",
+            "Quê quán",
+            "Địa chỉ (tỉnh, thành phố)",
+            "Địa chỉ cũ (nhập tự do)",
+            "Số tài khoản",
+            "Ngân hàng",
+            "Số CCCD",
+            "Ngành học",
+            "Ngành nghề",
+            "Link profile",
+            "Ngày tham gia",
+            "Bắt đầu phụ cấp",
+            "Diện phụ cấp sinh hoạt",
+            "Trạng thái",
+            "Ghi chú",
+        ];
+        const sampleRows = [
+            {
+                "Mã thành viên": "HLC-MTE-00999",
+                "Họ và tên": "Nguyễn Văn Mẫu (Xóa dòng ví dụ trước khi import)",
+                "Giới tính": "Nam",
+                "Ngày sinh": "15/05/2005",
+                "Số điện thoại": "0912345678",
+                Email: "mte.mau@example.com",
+                "Quê quán": "Hà Nội",
+                "Địa chỉ (tỉnh, thành phố)": "Hà Nội",
+                "Địa chỉ cũ (nhập tự do)": "",
+                "Số tài khoản": "0123456789012",
+                "Ngân hàng": "MB Bank",
+                "Số CCCD": "001205000999",
+                "Ngành học": "Công nghệ thông tin",
+                "Ngành nghề": "Công nghệ thông tin",
+                "Link profile": "",
+                "Ngày tham gia": "01/09/2026",
+                "Bắt đầu phụ cấp": "01/10/2026",
+                "Diện phụ cấp sinh hoạt": "",
+                "Trạng thái": "Đang hoạt động",
+                "Ghi chú": "Dòng ví dụ Mentee",
+            },
+            {
+                "Mã thành viên": "HLC-MTO-00999",
+                "Họ và tên": "Trần Thị Mẫu (Xóa dòng ví dụ trước khi import)",
+                "Giới tính": "Nữ",
+                "Ngày sinh": "20/08/1995",
+                "Số điện thoại": "0987654321",
+                Email: "mto.mau@example.com",
+                "Quê quán": "TP. Hồ Chí Minh",
+                "Địa chỉ (tỉnh, thành phố)": "TP. Hồ Chí Minh",
+                "Địa chỉ cũ (nhập tự do)": "",
+                "Số tài khoản": "9876543210987",
+                "Ngân hàng": "Vietcombank",
+                "Số CCCD": "079195000999",
+                "Ngành học": "Kinh tế / Tài chính",
+                "Ngành nghề": "Tài chính - Ngân hàng",
+                "Link profile": "",
+                "Ngày tham gia": "01/09/2026",
+                "Bắt đầu phụ cấp": "",
+                "Diện phụ cấp sinh hoạt": "",
+                "Trạng thái": "Đang hoạt động",
+                "Ghi chú": "Dòng ví dụ Mentor",
+            },
+        ];
+        const sheet = XLSX.utils.json_to_sheet(sampleRows, { header });
+        this.formatTextColumns(sheet, header, sampleRows.length, [
+            "Mã thành viên",
+            "Số điện thoại",
+            "Số tài khoản",
+            "Số CCCD",
+        ]);
+        sheet["!cols"] = header.map((key) => ({
+            wch: Math.min(Math.max(key.length + 4, 14), 38),
+        }));
+
+        const guideRows = [
+            {
+                Cột: "Mã thành viên (Bắt buộc)",
+                "Định dạng / Lưu ý":
+                    "Đúng mẫu HLC-MTE-xxxxx (Mentee) hoặc HLC-MTO-xxxxx (Mentor). Hệ thống tạo mới nếu mã chưa tồn tại, cập nhật nếu mã đã có.",
+            },
+            {
+                Cột: "Họ và tên (Bắt buộc)",
+                "Định dạng / Lưu ý": "Họ và tên đầy đủ của thành viên.",
+            },
+            {
+                Cột: "Giới tính",
+                "Định dạng / Lưu ý": "Nam / Nữ / Khác (có thể để trống).",
+            },
+            {
+                Cột: "Ngày sinh / Ngày tham gia / Bắt đầu phụ cấp",
+                "Định dạng / Lưu ý": "Định dạng dd/mm/yyyy (ví dụ 29/10/2007) hoặc yyyy-mm-dd.",
+            },
+            {
+                Cột: "Số điện thoại / Số tài khoản / Số CCCD",
+                "Định dạng / Lưu ý":
+                    "Để định dạng Text để không mất số 0 ở đầu. Số CCCD từ 9–12 chữ số và không trùng thành viên khác.",
+            },
+            {
+                Cột: "Quê quán / Địa chỉ (tỉnh, thành phố) / Ngân hàng / Ngành học / Ngành nghề",
+                "Định dạng / Lưu ý":
+                    "Nhập tên tiếng Việt hoặc mã danh mục. Nhiều ngành cách nhau bằng dấu chấm phẩy (;).",
+            },
+            {
+                Cột: "Trạng thái",
+                "Định dạng / Lưu ý":
+                    "Đang hoạt động (hoặc Có/Yes/Active) / Ngừng hoạt động (hoặc Không/No/Inactive).",
+            },
+            {
+                Cột: "Lưu ý khi cập nhật hàng loạt",
+                "Định dạng / Lưu ý":
+                    "Bạn có thể xuất file từ nút 'Xuất xlsx đầy đủ', sửa trực tiếp rồi import lại. Các cột không có trong file sẽ được giữ nguyên dữ liệu cũ (không bị xóa trắng).",
+            },
+        ];
+        const guideSheet = XLSX.utils.json_to_sheet(guideRows);
+        guideSheet["!cols"] = [{ wch: 46 }, { wch: 88 }];
+
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, sheet, "Thanh vien");
+        XLSX.utils.book_append_sheet(workbook, guideSheet, "Huong dan");
+        const buffer = XLSX.write(workbook, {
+            type: "buffer",
+            bookType: "xlsx",
+        }) as Buffer;
+        return {
+            fileName: "mau-import-thanh-vien-hlc.xlsx",
+            buffer,
+        };
+    }
+
+    /** Đánh dấu định dạng Text (@) cho các cột chứa mã/số có số 0 đầu để Excel không tự đổi thành số khoa học */
+    private formatTextColumns(
+        sheet: XLSX.WorkSheet,
+        header: string[],
+        rowCount: number,
+        columnNames: string[],
+    ) {
+        const colIndices = columnNames
+            .map((name) => header.indexOf(name))
+            .filter((idx) => idx >= 0);
+        for (const col of colIndices) {
+            for (let r = 1; r <= rowCount; r += 1) {
+                const addr = XLSX.utils.encode_cell({ r, c: col });
+                const cell = sheet[addr];
+                if (cell && cell.v !== undefined && cell.v !== null) {
+                    cell.t = "s";
+                    cell.v = String(cell.v);
+                    cell.z = "@";
+                }
+            }
+        }
     }
 }
