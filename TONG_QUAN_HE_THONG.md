@@ -311,3 +311,22 @@ Gồm thư viện tài liệu và **nộp bài theo tuần** (3–4 bài/tuần,
 5. Mở lại và hoàn thiện HLC Fund (duyệt buổi tối theo ngày).
 6. Module Builder đầy đủ, sau đó dựng Đọc sách, Bài tâm đắc và Ban học tập từ đó.
 7. Dashboard tháng, thông báo nhắc hạn, phân quyền Ban học tập và Ban HLC Fund.
+
+
+---
+
+## Cập nhật hệ thống đợt 12/2026 (đã hoàn thiện trên mã nguồn)
+
+1. **Phân quyền động Admin Module & Phạm vi nhóm MTE (`yeu-cau-phan-quyen-dong-admin-module.md`):**
+   - Áp dụng đồng nhất cho **mọi module học tập** (Đọc sách, Bài tâm đắc và các module tạo mới).
+   - Tách 5 quyền con chi tiết: `VIEW_MODULE_PROGRESS`, `REVIEW_SUBMISSIONS`, `MANAGE_AUDIENCE`, `EDIT_MODULE_CONFIG`, `MANAGE_LIBRARY` cho cả 2 phạm vi **Toàn module** và **Nhóm MTE phụ trách** (hợp tất cả các nhóm MTE nếu phụ trách nhiều nhóm).
+   - Đồng bộ 2 chiều giữa hộp thoại **Chỉ định & phân quyền** trong **Cấu hình module** và **Tổ chức & phân quyền → Chức vụ & quyền**.
+   - Tự động ẩn tab **Cấu hình module** và **Thư viện sách** đối với người không được cấp quyền tương ứng; hỗ trợ ủy quyền tạm thời quyền chấm bài module trong **Nhóm của tôi → Ủy quyền**.
+2. **Theo dõi trạng thái 3 cặp Mentoring được chỉ định (`yeu-cau-theo-doi-trang-thai-3-cap-mentoring.md`):**
+   - Trưởng ban Mentoring / Admin tạo danh sách chọn đúng **3 cặp Mentoring** và tối đa **12 người xem** tại **Ghép cặp mentoring → Chỉ định theo dõi cặp mentoring**.
+   - Người được chỉ định thấy mục **Theo dõi cặp** (`/mentoring-watch`) ở chế độ **chỉ xem trạng thái** (không sửa dữ liệu, không thấy SĐT/nội dung Recap); thu hồi tức thời khi gỡ tên hoặc kết thúc danh sách.
+3. **Tách Admin vận hành & Super Admin khẩn cấp (`yeu-cau-mo-hinh-admin-va-super-admin-khan-cap.md`, `backend/docs/BREAK_GLASS.md`):**
+   - **Admin vận hành** (`systemRole = Admin`, `isSuperAdmin = false`) thực hiện nghiệp vụ hằng ngày và tự đổi mật khẩu tại menu **Tài khoản & bảo mật** (`/account`).
+   - **Super Admin khẩn cấp** (`isSuperAdmin = true`) chỉ tạo/đặt lại/vô hiệu hóa qua CLI `break-glass.js` trên máy chủ, bắt buộc nhập lý do mỗi lần đăng nhập và lưu vết minh bạch trong **Nhật ký bảo mật**.
+4. **Tối ưu giao diện điện thoại & máy tính bảng:**
+   - Toàn bộ trang quản trị và không gian thành viên hỗ trợ responsive, menu thu gọn thành ngăn kéo (`☰`) trên màn hình nhỏ.

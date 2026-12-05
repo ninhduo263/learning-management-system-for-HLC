@@ -1119,7 +1119,10 @@ export const memberDirectoryApi = {
 export const memberExportApi = {
   /** type: MENTEE | MENTOR | undefined (tất cả). Tên file do máy chủ đặt */
   download: (type?: 'MENTEE' | 'MENTOR') =>
-    downloadFile(`/member-export/members.xlsx${q({ type })}`, `danh-sach-thanh-vien-${type === 'MENTOR' ? 'mentor' : type === 'MENTEE' ? 'mentee' : 'tat-ca'}.xlsx`)
+    downloadFile(`/member-export/members.xlsx${q({ type })}`, `danh-sach-thanh-vien-${type === 'MENTOR' ? 'mentor' : type === 'MENTEE' ? 'mentee' : 'tat-ca'}.xlsx`),
+  /** Tải file Excel mẫu có sẵn tiêu đề chuẩn + 2 dòng ví dụ + sheet hướng dẫn */
+  downloadTemplate: () =>
+    downloadFile('/member-export/template.xlsx', 'mau-import-thanh-vien-hlc.xlsx')
 };
 
 export interface RecapRubric {
