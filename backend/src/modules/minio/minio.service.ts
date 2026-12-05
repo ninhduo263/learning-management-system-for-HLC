@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Configuration } from "src/config/configuration";
+import { Configuration } from "@config/configuration";
 import { InjectMinioClient, MinioClient } from "./minio.provider";
 
 @Injectable()
