@@ -68,6 +68,14 @@ services:
       MINIO_USE_SSL: "0"
       MINIO_BUCKET: hlc
       MOCK_DATE: ${MOCK_DATE:-}
+      # Email thông báo (để trống SMTP_HOST = không gửi). Xem backend/docs/EMAIL.md
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-0}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SECURITY_ALERT_EMAILS: ${SECURITY_ALERT_EMAILS:-}
     ports:
       - "${BE_PORT:-5000}:5000"
 

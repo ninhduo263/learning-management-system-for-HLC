@@ -7,6 +7,7 @@ import {
     RefreshSsoJwtPayload,
 } from "@module/auth/auth.interface";
 import { ActivityLogService } from "@module/activity-log/activity-log.service";
+import { MailService } from "@module/mail/mail.service";
 import { Auth } from "@module/auth/entities/auth.entity";
 import { AuthRepository } from "@module/auth/repository/auth-repository.interface";
 import { Entity } from "@module/repository";
@@ -44,6 +45,7 @@ export class AuthService extends BaseService<Auth, AuthRepository> {
         private readonly configService: ConfigService<Configuration>,
         private readonly jwtService: JwtService,
         private readonly activityLog: ActivityLogService,
+        private readonly mail: MailService,
     ) {
         super(authRepository, { transaction: authTransaction });
     }
@@ -63,6 +65,15 @@ export class AuthService extends BaseService<Auth, AuthRepository> {
                 summary: `Super Admin ${user.username} đăng nhập. Lý do: ${reason}`,
                 detail: { ip: req.ip },
             });
+            this.mail.security(
+                `Super Admin ${user.username} vừa đăng nhập`,
+                [
+                    `Tài khoản Super Admin khẩn cấp "${user.username}" vừa đăng nhập.`,
+                    `Lý do khai báo: ${reason}`,
+                    `Địa chỉ IP: ${req.ip ?? "không rõ"}`,
+                ],
+                [user.email],
+            );
         }
         const auth = await this.createEmptyAuth(user, {
             ip: req.ip,

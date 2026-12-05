@@ -3,6 +3,11 @@ import { hash } from "bcryptjs";
 import { randomBytes } from "crypto";
 import { Client } from "pg";
 import { parseArgs } from "util";
+import {
+    securityAlertEmails,
+    securityText,
+    sendMail,
+} from "../modules/mail/mail.util";
 
 /**
  * Quy trình khẩn cấp ngoài giao diện (xem docs/BREAK_GLASS.md), chạy trên máy chủ bởi người phụ trách hạ tầng:
@@ -93,6 +98,27 @@ async function main() {
         await db.end();
     }
     console.log(`Đã ${action} Super Admin ${username}`);
+    // Báo người phụ trách an ninh; lỗi gửi thư không hoàn tác thao tác đã lưu
+    const recipients = securityAlertEmails();
+    await sendMail({
+        to: recipients,
+        subject: `[HLC] Break-glass (${action}) Super Admin ${username}`,
+        text: securityText([
+            `Quy trình khẩn cấp "${action}" vừa được chạy cho tài khoản Super Admin "${username}".`,
+            `Người chạy (hạ tầng): ${operator}`,
+            `Lý do: ${reason}`,
+        ]),
+    })
+        .then((count) =>
+            console.log(
+                count
+                    ? `Đã gửi cảnh báo tới ${count} người phụ trách`
+                    : "Chưa cấu hình SMTP_HOST / SECURITY_ALERT_EMAILS: không gửi email",
+            ),
+        )
+        .catch((error: Error) =>
+            console.error(`Không gửi được email cảnh báo: ${error.message}`),
+        );
     if (action !== "disable")
         console.log(`Mật khẩu tạm (chỉ hiện một lần): ${password}`);
 }

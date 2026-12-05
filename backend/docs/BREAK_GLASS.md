@@ -24,4 +24,4 @@ Mật khẩu tạm chỉ in ra một lần và phải đổi ở lần đăng nh
 ## Trước khi vận hành chính thức
 
 - **MFA chưa có**, cần bổ sung (TOTP cho tài khoản Admin và Super Admin).
-- Thông báo ra ngoài (email / chat) chưa có; hiện rà soát qua nhật ký trong giao diện.
+- Email cảnh báo: cấu hình theo `docs/EMAIL.md`.

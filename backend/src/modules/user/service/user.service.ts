@@ -27,7 +27,8 @@ import { UserRepository } from "@module/user/repository/user-repository.interfac
 import { ActivityLogService } from "@module/activity-log/activity-log.service";
 import { AuthModel } from "@module/repository/sequelize/model/auth.model";
 import { InjectModel } from "@nestjs/sequelize";
-import { Op } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
+import { MailService } from "@module/mail/mail.service";
 import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import bcrypt from "bcryptjs";
@@ -50,6 +51,7 @@ export class UserService
         @InjectModel(AuthModel)
         private readonly authModel: typeof AuthModel,
         private readonly activityLog: ActivityLogService,
+        private readonly mail: MailService,
     ) {
         super(userRepository, {
             notFoundCode: "error-user-not-found",
@@ -236,7 +238,24 @@ export class UserService
             targetName: user.username,
             summary: `${user.username} tự đổi mật khẩu`,
         });
+        this.mail.owner(
+            "Mật khẩu của bạn vừa được đổi",
+            [
+                `Mật khẩu tài khoản "${user.username}" vừa được đổi.`,
+                "Các phiên đăng nhập khác đã bị đăng xuất.",
+            ],
+            [user.email, ...(await this.memberEmails(user._id))],
+        );
         return this.omitPassword(res);
+    }
+
+    /** Email trên hồ sơ thành viên gắn với tài khoản (thường là địa chỉ thật, khác email tài khoản) */
+    private async memberEmails(userId: string) {
+        const rows = (await this.authModel.sequelize.query(
+            'SELECT email FROM "Member" WHERE "userId" = :userId',
+            { replacements: { userId }, type: QueryTypes.SELECT },
+        )) as { email: string | null }[];
+        return rows.map((row) => row.email);
     }
 
     async comparePassword(user: User, password: string) {

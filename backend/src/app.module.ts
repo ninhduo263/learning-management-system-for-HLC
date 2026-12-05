@@ -20,6 +20,7 @@ import { ActivityLogModule } from "./modules/activity-log/activity-log.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
 import { ProposalModule } from "./modules/proposal/proposal.module";
 import { AdminAccountModule } from "./modules/admin-account/admin-account.module";
+import { MailModule } from "./modules/mail/mail.module";
 import { AppController } from "./app.controller";
 import { RootController } from "./root.controller";
 import { AuthModule } from "./modules/auth/auth.module";
@@ -72,6 +73,7 @@ import { UserModule } from "./modules/user/user.module";
         CatalogModule,
         ProposalModule,
         AdminAccountModule,
+        MailModule,
     ],
     providers: [...DefaultProviders],
     controllers: [AppController, RootController],

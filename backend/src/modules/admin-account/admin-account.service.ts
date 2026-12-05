@@ -11,6 +11,7 @@ import { InjectModel } from "@nestjs/sequelize";
 import { randomBytes } from "crypto";
 import { Transaction } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
+import { MailService } from "@module/mail/mail.service";
 import { CreateAdminDto } from "./admin-account.dto";
 
 /** Mật khẩu tạm ngẫu nhiên, luôn có cả chữ và số */
@@ -22,6 +23,7 @@ export class AdminAccountService {
     constructor(
         private readonly sequelize: Sequelize,
         private readonly activityLog: ActivityLogService,
+        private readonly mail: MailService,
         @InjectModel(UserModel)
         private readonly userModel: typeof UserModel,
         @InjectModel(AuthModel)
@@ -96,9 +98,29 @@ export class AdminAccountService {
         );
     }
 
+    /** Báo người phụ trách an ninh và chủ tài khoản bị tác động (sau khi đã lưu) */
+    private notify(
+        actor: User,
+        target: Pick<UserModel, "username" | "email">,
+        what: string,
+        reason: string,
+        extra: string[] = [],
+    ) {
+        this.mail.security(
+            `${what}: ${target.username}`,
+            [
+                `${what} cho tài khoản "${target.username}".`,
+                `Người thực hiện: ${actor.fullname || actor.username} (${actor.username})`,
+                `Lý do: ${reason.trim()}`,
+                ...extra,
+            ],
+            [target.email],
+        );
+    }
+
     async create(actor: User, dto: CreateAdminDto) {
         const password = temporaryPassword();
-        return this.sequelize.transaction(async (t) => {
+        const result = await this.sequelize.transaction(async (t) => {
             if (
                 await this.userModel.findOne({
                     where: { username: dto.username },
@@ -127,12 +149,17 @@ export class AdminAccountService {
             );
             return { username: target.username, password };
         });
+        this.notify(actor, dto, "Tạo tài khoản Admin vận hành", dto.reason, [
+            "Mật khẩu tạm được chuyển riêng qua kênh bí mật, không gửi trong email này.",
+        ]);
+        return result;
     }
 
     async resetPassword(actor: User, id: string, reason: string) {
         const password = temporaryPassword();
-        return this.sequelize.transaction(async (t) => {
-            const target = await this.operatingAdmin(actor, id, t);
+        let target: UserModel;
+        const result = await this.sequelize.transaction(async (t) => {
+            target = await this.operatingAdmin(actor, id, t);
             await target.update(
                 {
                     password: await createUserPassword(password),
@@ -155,6 +182,10 @@ export class AdminAccountService {
             );
             return { username: target.username, password };
         });
+        this.notify(actor, target, "Đặt lại mật khẩu Admin vận hành", reason, [
+            "Mọi phiên đăng nhập cũ đã bị đăng xuất; phải đổi mật khẩu ở lần đăng nhập kế tiếp.",
+        ]);
+        return result;
     }
 
     async setDisabled(
@@ -163,8 +194,9 @@ export class AdminAccountService {
         disabled: boolean,
         reason: string,
     ) {
-        return this.sequelize.transaction(async (t) => {
-            const target = await this.operatingAdmin(actor, id, t);
+        let target: UserModel;
+        const result = await this.sequelize.transaction(async (t) => {
+            target = await this.operatingAdmin(actor, id, t);
             await target.update(
                 { disabledAt: disabled ? new Date() : null },
                 { transaction: t },
@@ -184,5 +216,12 @@ export class AdminAccountService {
             );
             return { disabled };
         });
+        this.notify(
+            actor,
+            target,
+            disabled ? "Vô hiệu hóa tài khoản Admin" : "Mở lại tài khoản Admin",
+            reason,
+        );
+        return result;
     }
 }

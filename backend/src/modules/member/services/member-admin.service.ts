@@ -9,6 +9,7 @@ import { TimeService } from "@module/time/time.service";
 import { SystemRole } from "@module/user/common/constant";
 import { User } from "@module/user/entities/user.entity";
 import { Injectable } from "@nestjs/common";
+import { MailService } from "@module/mail/mail.service";
 import { InjectModel } from "@nestjs/sequelize";
 import { randomInt } from "crypto";
 import { Transaction } from "sequelize";
@@ -67,6 +68,7 @@ export class MemberAdminService {
         private readonly provinces: ProvinceService,
         private readonly groupFlow: GroupFlowService,
         private readonly activityLog: ActivityLogService,
+        private readonly mail: MailService,
         private readonly catalogs: CatalogService,
         @InjectModel(MemberModel)
         private readonly memberModel: typeof MemberModel,
@@ -121,6 +123,15 @@ export class MemberAdminService {
                 t,
             );
         });
+        this.mail.owner(
+            "Mật khẩu của bạn đã được đặt lại",
+            [
+                `Quản trị viên vừa đặt lại mật khẩu tài khoản "${account.username}" (${member.fullName}).`,
+                "Mật khẩu mới do quản trị viên chuyển trực tiếp cho bạn, không gửi qua email.",
+                "Các phiên đăng nhập cũ đã bị đăng xuất; bạn phải đổi mật khẩu ở lần đăng nhập kế tiếp.",
+            ],
+            [member.email, account.email],
+        );
         return {
             username: account.username,
             /** Chỉ trả một lần, không lưu dạng đọc được */

@@ -1,3 +1,4 @@
+/* eslint-disable max-classes-per-file */
 import { Equals, IsEmail, IsString, Matches, MaxLength } from "class-validator";
 
 export class AdminReasonDto {
