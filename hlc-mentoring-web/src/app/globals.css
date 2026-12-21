@@ -756,3 +756,80 @@ html body .ant-tag.ant-tag-default:not(.ant-tag-disabled):not(.ant-tag-solid) { 
 
 /* Ô tuần hẹp trên điện thoại: nhãn trạng thái được xuống dòng, không tràn ô */
 .fund-week .fund-status { max-width: 100%; white-space: normal; justify-content: center; text-align: center; }
+
+
+/* ===================== PWA Standalone & Safe Area (iPhone / Android) ===================== */
+html, body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (display-mode: standalone) {
+  body {
+    overscroll-behavior-y: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+.pwa-install-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(calc(100vw - 24px), 440px);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .97);
+  box-shadow: 0 12px 32px rgba(14, 27, 77, .18);
+  backdrop-filter: blur(10px);
+}
+
+.pwa-install-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.pwa-install-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.pwa-install-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.pwa-install-desc {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+.pwa-install-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pwa-install-close:hover {
+  background: var(--page);
+  color: var(--ink);
+}
