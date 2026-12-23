@@ -142,7 +142,10 @@ export class MemberController extends BaseControllerFactory<Member>(
             throw ApiError.BadRequest("error-import-file-invalid");
         return this.memberToolsService.importFile(file.buffer, {
             user,
-            originalName: file.originalname,
+            // multer đọc tên file theo latin1: đổi lại UTF-8 để tên tiếng Việt không bị vỡ trong nhật ký
+            originalName: Buffer.from(file.originalname, "latin1").toString(
+                "utf8",
+            ),
         });
     }
 

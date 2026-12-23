@@ -16,6 +16,7 @@ import * as XLSX from "xlsx";
 import { MemberStatus, MemberType } from "../common/constant";
 import { MemberModel } from "../models/member.model";
 import { ProvinceModel } from "../models/province.model";
+import { SAMPLE_ROW_MARK } from "./member-tools.service";
 import { ProvinceService } from "./province.service";
 import { CatalogService } from "@module/catalog/catalog.service";
 
@@ -269,7 +270,7 @@ export class MemberExportService {
         const sampleRows = [
             {
                 "Mã thành viên": "HLC-MTE-00999",
-                "Họ và tên": "Nguyễn Văn Mẫu (Xóa dòng ví dụ trước khi import)",
+                "Họ và tên": `Nguyễn Văn Mẫu (${SAMPLE_ROW_MARK})`,
                 "Giới tính": "Nam",
                 "Ngày sinh": "15/05/2005",
                 "Số điện thoại": "0912345678",
@@ -291,7 +292,7 @@ export class MemberExportService {
             },
             {
                 "Mã thành viên": "HLC-MTO-00999",
-                "Họ và tên": "Trần Thị Mẫu (Xóa dòng ví dụ trước khi import)",
+                "Họ và tên": `Trần Thị Mẫu (${SAMPLE_ROW_MARK})`,
                 "Giới tính": "Nữ",
                 "Ngày sinh": "20/08/1995",
                 "Số điện thoại": "0987654321",
@@ -339,12 +340,13 @@ export class MemberExportService {
             },
             {
                 Cột: "Ngày sinh / Ngày tham gia / Bắt đầu phụ cấp",
-                "Định dạng / Lưu ý": "Định dạng dd/mm/yyyy (ví dụ 29/10/2007) hoặc yyyy-mm-dd.",
+                "Định dạng / Lưu ý":
+                    "Định dạng dd/mm/yyyy (ví dụ 29/10/2007) hoặc yyyy-mm-dd.",
             },
             {
                 Cột: "Số điện thoại / Số tài khoản / Số CCCD",
                 "Định dạng / Lưu ý":
-                    "Để định dạng Text để không mất số 0 ở đầu. Số CCCD từ 9–12 chữ số và không trùng thành viên khác.",
+                    "Để định dạng Text để không mất số 0 ở đầu. Số CCCD gồm 12 chữ số và không trùng thành viên khác.",
             },
             {
                 Cột: "Quê quán / Địa chỉ (tỉnh, thành phố) / Ngân hàng / Ngành học / Ngành nghề",
@@ -359,7 +361,7 @@ export class MemberExportService {
             {
                 Cột: "Lưu ý khi cập nhật hàng loạt",
                 "Định dạng / Lưu ý":
-                    "Bạn có thể xuất file từ nút 'Xuất xlsx đầy đủ', sửa trực tiếp rồi import lại. Các cột không có trong file sẽ được giữ nguyên dữ liệu cũ (không bị xóa trắng).",
+                    "Bạn có thể xuất file từ nút 'Xuất xlsx đầy đủ', sửa trực tiếp rồi import lại. Cột không có trong file hoặc ô để trống sẽ giữ nguyên dữ liệu cũ; muốn xóa một thông tin thì sửa trên màn hình thành viên.",
             },
         ];
         const guideSheet = XLSX.utils.json_to_sheet(guideRows);

@@ -222,6 +222,15 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     } else if (mustChangePassword && pathname !== '/profile') router.replace('/profile?doiMatKhau=1');
   }, [mustChangePassword, pathname, router, user]);
 
+  // Lối tắt của app (manifest.json) trỏ vào trang Mentee: chuyển sang trang tương ứng của vai trò đang đăng nhập
+  useEffect(() => {
+    if (!user) return;
+    const match = /^\/(mentee|mentor)-(dashboard|mentoring|learning|fund)$/.exec(pathname);
+    if (!match || match[1] === user.role.toLowerCase()) return;
+    const admin: Record<string, string> = { dashboard: '/admin-dashboard', mentoring: '/admin-mentoring', learning: '/admin-modules', fund: '/admin-fund' };
+    router.replace(user.role === 'ADMIN' ? admin[match[2]] : `/${user.role.toLowerCase()}-${match[2]}`);
+  }, [user, pathname, router]);
+
   if (pathname === '/login') return <>{children}</>;
   if (!user) return null;
 

@@ -6,6 +6,7 @@ import { User } from "@module/user/entities/user.entity";
 import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
 import { InjectModel } from "@nestjs/sequelize";
 import { Op } from "sequelize";
+import { matchBankCode } from "./bank-match";
 import { BANKS, CAREERS } from "./catalog-data";
 import { CatalogItemModel } from "./catalog-item.model";
 
@@ -137,6 +138,10 @@ export class CatalogService implements OnApplicationBootstrap {
             where: { type },
             raw: true,
         });
+        if (type === "BANK") {
+            const code = matchBankCode(rows, text);
+            return code ? [code] : [];
+        }
         const found: string[] = [];
         for (const row of rows) {
             const keys = [

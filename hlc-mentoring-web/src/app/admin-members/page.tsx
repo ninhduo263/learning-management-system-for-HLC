@@ -300,7 +300,7 @@ export default function AdminMembersPage() {
       >
         {!membersVisible ? (
           <Typography.Text type="secondary">
-            Bấm “Xem danh sách thành viên” để tải danh sách Mentor và Mentee. Bạn có thể bấm “Xuất xlsx / File mẫu” để xuất danh sách hiện tại hoặc tải file mẫu, chỉnh sửa trên Excel rồi bấm “Import Excel thành viên” để cập nhật hàng loạt (các cột không có trong file sẽ được giữ nguyên dữ liệu cũ).
+            Bấm “Xem danh sách thành viên” để tải danh sách Mentor và Mentee. Bạn có thể bấm “Xuất xlsx / File mẫu” để xuất danh sách hiện tại hoặc tải file mẫu, chỉnh sửa trên Excel rồi bấm “Import Excel thành viên” để cập nhật hàng loạt (cột không có trong file hoặc ô để trống sẽ giữ nguyên dữ liệu cũ).
           </Typography.Text>
         ) : (
           <Tabs items={[

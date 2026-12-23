@@ -13,21 +13,55 @@ function makeXlsx(rows: Record<string, unknown>[], sheetName = "Thanh vien") {
 describe("MemberToolsService & MemberExportService (Xuất / Nhập thành viên)", () => {
     const provincesMock = {
         list: jest.fn().mockResolvedValue([
-            { code: "HN", name: "Hà Nội", aliases: ["Ha Noi"], mergedInto: null },
-            { code: "HCM", name: "TP. Hồ Chí Minh", aliases: ["Sai Gon"], mergedInto: null },
+            {
+                code: "HN",
+                name: "Hà Nội",
+                aliases: ["Ha Noi"],
+                mergedInto: null,
+            },
+            {
+                code: "HCM",
+                name: "TP. Hồ Chí Minh",
+                aliases: ["Sai Gon"],
+                mergedInto: null,
+            },
         ]),
     };
     const catalogsMock = {
         list: jest.fn().mockImplementation((type: string) => {
             if (type === "BANK") {
                 return Promise.resolve([
-                    { code: "MB", name: "Ngân hàng Quân đội", shortName: "MB Bank", aliases: ["MBBank"], mergedInto: null },
-                    { code: "VCB", name: "Vietcombank", shortName: "Vietcombank", aliases: ["VCB"], mergedInto: null },
+                    {
+                        code: "MB",
+                        name: "Ngân hàng Quân đội",
+                        shortName: "MB Bank",
+                        aliases: ["MBBank", "Quân đội"],
+                        mergedInto: null,
+                    },
+                    {
+                        code: "VCB",
+                        name: "Vietcombank",
+                        shortName: "Vietcombank",
+                        aliases: ["VCB"],
+                        mergedInto: null,
+                    },
                 ]);
             }
             return Promise.resolve([
-                { code: "IT", name: "Công nghệ thông tin", shortName: "CNTT", aliases: [], mergedInto: null },
-                { code: "FIN", name: "Tài chính - Ngân hàng", shortName: "Tài chính", aliases: [], mergedInto: null },
+                {
+                    code: "IT",
+                    name: "Công nghệ thông tin",
+                    shortName: "CNTT",
+                    aliases: [],
+                    mergedInto: null,
+                },
+                {
+                    code: "FIN",
+                    name: "Tài chính - Ngân hàng",
+                    shortName: "Tài chính",
+                    aliases: [],
+                    mergedInto: null,
+                },
             ]);
         }),
     };
@@ -35,45 +69,74 @@ describe("MemberToolsService & MemberExportService (Xuất / Nhập thành viên
 
     function createTools(store: Record<string, Record<string, unknown>>) {
         const memberModel = {
-            findOne: jest.fn().mockImplementation(({ where }: { where: Record<string, unknown> }) => {
-                if (where.memberCode) {
-                    const row = store[String(where.memberCode)];
-                    if (!row) return Promise.resolve(null);
-                    return Promise.resolve({
-                        ...row,
-                        update: jest.fn().mockImplementation((patch: Record<string, unknown>) => {
-                            Object.assign(row, patch);
-                            return Promise.resolve(row);
-                        }),
-                    });
-                }
-                if (where.nationalId) {
-                    const excludeId =
-                        where._id && typeof where._id === "object"
-                            ? Object.values(where._id as Record<string, unknown>)[0]
-                            : undefined;
-                    const match = Object.values(store).find(
-                        (r) => r.nationalId === where.nationalId && r._id !== excludeId,
-                    );
-                    return Promise.resolve(match ?? null);
-                }
-                return Promise.resolve(null);
-            }),
-            create: jest.fn().mockImplementation((values: Record<string, unknown>) => {
-                const created = { _id: `id_${Object.keys(store).length + 1}`, ...values };
-                store[String(values.memberCode)] = created;
-                return Promise.resolve(created);
-            }),
+            findOne: jest
+                .fn()
+                .mockImplementation(
+                    ({ where }: { where: Record<string, unknown> }) => {
+                        if (where.memberCode) {
+                            const row = store[String(where.memberCode)];
+                            if (!row) return Promise.resolve(null);
+                            return Promise.resolve({
+                                ...row,
+                                update: jest
+                                    .fn()
+                                    .mockImplementation(
+                                        (patch: Record<string, unknown>) => {
+                                            Object.assign(row, patch);
+                                            return Promise.resolve(row);
+                                        },
+                                    ),
+                            });
+                        }
+                        if (where.nationalId) {
+                            const excludeId =
+                                where._id && typeof where._id === "object"
+                                    ? Object.values(
+                                          where._id as Record<string, unknown>,
+                                      )[0]
+                                    : undefined;
+                            const match = Object.values(store).find(
+                                (r) =>
+                                    r.nationalId === where.nationalId &&
+                                    r._id !== excludeId,
+                            );
+                            return Promise.resolve(match ?? null);
+                        }
+                        return Promise.resolve(null);
+                    },
+                ),
+            create: jest
+                .fn()
+                .mockImplementation((values: Record<string, unknown>) => {
+                    const created = {
+                        _id: `id_${Object.keys(store).length + 1}`,
+                        ...values,
+                    };
+                    store[String(values.memberCode)] = created;
+                    return Promise.resolve(created);
+                }),
         };
         const userModel = {};
+        const profilesMock = {
+            applyOfficial: jest.fn(
+                async (
+                    member: Record<string, unknown>,
+                    update: Record<string, unknown>,
+                ) => {
+                    Object.assign(store[String(member.memberCode)], update);
+                    return null;
+                },
+            ),
+        };
         const service = new MemberToolsService(
             memberModel as never,
             userModel as never,
             provincesMock as never,
             catalogsMock as never,
             activityLogMock as never,
+            profilesMock as never,
         );
-        return { service, memberModel };
+        return { service, memberModel, profilesMock };
     }
 
     beforeEach(() => {
@@ -183,7 +246,8 @@ describe("MemberToolsService & MemberExportService (Xuất / Nhập thành viên
         };
         const { service } = createTools(store);
 
-        const csv = "\uFEFFMã thành viên,Họ và tên,Số điện thoại\nHLC-MTO-00002,Lê Văn C,(đã ẩn)\n";
+        const csv =
+            "\uFEFFMã thành viên,Họ và tên,Số điện thoại\nHLC-MTO-00002,Lê Văn C,(đã ẩn)\n";
         const res = await service.importFile(Buffer.from(csv, "utf8"), {
             originalName: "members.csv",
         });
@@ -222,7 +286,13 @@ describe("MemberToolsService & MemberExportService (Xuất / Nhập thành viên
 
     it("MemberExportService.template tạo file mẫu 2 sheet có định dạng Text cho SĐT/STK/CCCD", async () => {
         const exportService = new MemberExportService(
-            { capabilities: jest.fn().mockResolvedValue({ superAdmin: true, actions: new Set(), scopes: new Set() }) } as never,
+            {
+                capabilities: jest.fn().mockResolvedValue({
+                    superAdmin: true,
+                    actions: new Set(),
+                    scopes: new Set(),
+                }),
+            } as never,
             activityLogMock as never,
             { now: () => new Date("2026-12-05T10:00:00Z") } as never,
             catalogsMock as never,
@@ -233,7 +303,9 @@ describe("MemberToolsService & MemberExportService (Xuất / Nhập thành viên
             {} as never,
         );
 
-        const { fileName, buffer } = await exportService.template({ _id: "u1" } as never);
+        const { fileName, buffer } = await exportService.template({
+            _id: "u1",
+        } as never);
         expect(fileName).toBe("mau-import-thanh-vien-hlc.xlsx");
         const wb = XLSX.read(buffer, { type: "buffer", cellNF: true });
         expect(wb.SheetNames).toEqual(["Thanh vien", "Huong dan"]);
@@ -244,5 +316,130 @@ describe("MemberToolsService & MemberExportService (Xuất / Nhập thành viên
         expect(sheet["J2"].v).toBe("0123456789012");
         expect(sheet["L2"].t).toBe("s");
         expect(sheet["L2"].v).toBe("001205000999");
+    });
+
+    const oldMember = () => ({
+        "HLC-MTE-00001": {
+            _id: "m1",
+            memberCode: "HLC-MTE-00001",
+            memberType: MemberType.MENTEE,
+            fullName: "Nguyễn Văn A",
+            phone: "0912345678",
+            bankAccount: "0123456789",
+            bankCode: "MB",
+            bankName: "MB - Ngan hang TMCP Quan Doi",
+            nationalId: "001205000111",
+            addressCode: "HN",
+            majorCodes: ["IT"],
+            major: "CNTT",
+        } as Record<string, unknown>,
+    });
+    const rowOf = (extra: Record<string, unknown>) => [
+        {
+            "Mã thành viên": "HLC-MTE-00001",
+            "Họ và tên": "Nguyễn Văn A",
+            ...extra,
+        },
+    ];
+
+    it("ô để trống giữ nguyên dữ liệu cũ (dùng file mẫu đủ cột nhưng chỉ điền vài ô)", async () => {
+        const store = oldMember();
+        const before = { ...store["HLC-MTE-00001"] };
+        const { service } = createTools(store);
+        const res = await service.importFile(
+            makeXlsx(
+                rowOf({
+                    "Số điện thoại": "",
+                    "Số tài khoản": "",
+                    "Ngân hàng": "",
+                    "Số CCCD": "",
+                    "Địa chỉ (tỉnh, thành phố)": "",
+                    "Ngành học": "",
+                    "Ghi chú": "mới",
+                }),
+            ),
+        );
+        expect(res).toMatchObject({ updated: 1, failed: 0 });
+        expect(store["HLC-MTE-00001"]).toEqual({ ...before, note: "mới" });
+    });
+
+    it("cập nhật đi qua applyOfficial với người import (lịch sử + kỳ áp dụng ngân hàng); cùng ngân hàng thì không ghi đè", async () => {
+        const store = oldMember();
+        const { service, profilesMock } = createTools(store);
+        await service.importFile(
+            makeXlsx(
+                rowOf({
+                    "Ngân hàng": "MB - Ngan hang TMCP Quan Doi",
+                    "Số tài khoản": "0999999999",
+                }),
+            ),
+            { user: { _id: "u1" } as never },
+        );
+        const [member, update, user, role] = profilesMock.applyOfficial.mock
+            .calls[0] as unknown[];
+        expect(member).toMatchObject({ _id: "m1" });
+        expect(update).toMatchObject({ bankAccount: "0999999999" });
+        expect(update).not.toHaveProperty("bankCode");
+        expect(update).not.toHaveProperty("bankName");
+        expect([user, role]).toEqual([{ _id: "u1" }, "ADMIN"]);
+    });
+
+    it("bù số 0 của CCCD khi ô là kiểu số, từ chối số đã bị Excel làm tròn và CCCD sai độ dài", async () => {
+        const store = oldMember();
+        const { service } = createTools(store);
+        await service.importFile(makeXlsx(rowOf({ "Số CCCD": 1205000999 })));
+        expect(store["HLC-MTE-00001"].nationalId).toBe("001205000999");
+        for (const extra of [
+            { "Số tài khoản": 12345678901234567890 },
+            { "Số tài khoản": "1.23457E+12" },
+            { "Số tài khoản": "abc" },
+            { "Số CCCD": "123456789" },
+        ]) {
+            const res = await service.importFile(makeXlsx(rowOf(extra)));
+            expect(res).toMatchObject({ updated: 0, failed: 1 });
+        }
+        expect(store["HLC-MTE-00001"].bankAccount).toBe("0123456789");
+    });
+
+    it("tên không có trong danh mục thì báo lỗi dòng, không xóa mã đang có", async () => {
+        for (const extra of [
+            { "Địa chỉ (tỉnh, thành phố)": "Hà Nộii" },
+            { "Quê quán": "Nơi nào đó" },
+            { "Ngành học": "zzz" },
+            { "Ngân hàng": "Ngân hàng lạ" },
+        ]) {
+            const store = oldMember();
+            const before = { ...store["HLC-MTE-00001"] };
+            const { service } = createTools(store);
+            const res = await service.importFile(makeXlsx(rowOf(extra)));
+            expect(res).toMatchObject({ updated: 0, failed: 1 });
+            expect(store["HLC-MTE-00001"]).toEqual(before);
+        }
+    });
+
+    it("import nguyên file mẫu không tạo thành viên giả", async () => {
+        const store: Record<string, Record<string, unknown>> = {};
+        const { service } = createTools(store);
+        const exporter = new MemberExportService(
+            {
+                capabilities: jest.fn().mockResolvedValue({ superAdmin: true }),
+            } as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+        );
+        const { buffer } = await exporter.template({ _id: "u1" } as never);
+        expect(await service.importFile(buffer)).toEqual({
+            created: 0,
+            updated: 0,
+            failed: 0,
+            errors: [],
+        });
+        expect(store).toEqual({});
     });
 });

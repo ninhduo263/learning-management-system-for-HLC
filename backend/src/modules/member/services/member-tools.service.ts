@@ -1,6 +1,7 @@
 import { createUserPassword } from "@common/constant";
 import { ApiError } from "@config/exception/api-error";
 import { ActivityLogService } from "@module/activity-log/activity-log.service";
+import { matchBankCode } from "@module/catalog/bank-match";
 import { CatalogService } from "@module/catalog/catalog.service";
 import { UserModel } from "@module/repository/sequelize/model/user.model";
 import { SystemRole } from "@module/user/common/constant";
@@ -12,6 +13,7 @@ import * as XLSX from "xlsx";
 import { Gender, MemberStatus, MemberType } from "../common/constant";
 import { MemberModel } from "../models/member.model";
 import { normalizePlace } from "./province-catalog";
+import { MemberProfileService } from "./member-profile.service";
 import { ProvinceService } from "./province.service";
 
 const normalizeHeader = (value: unknown) =>
@@ -40,13 +42,7 @@ const COLUMNS: Record<string, string[]> = {
     ],
     gender: ["Giới tính", "gender"],
     email: ["Email", "EMAIL (Nhập tay)", "EMAIL", "email"],
-    phone: [
-        "Số điện thoại",
-        "SĐT (Nhập tay)",
-        "SĐT",
-        "Điện thoại",
-        "phone",
-    ],
+    phone: ["Số điện thoại", "SĐT (Nhập tay)", "SĐT", "Điện thoại", "phone"],
     bankAccount: [
         "Số tài khoản",
         "SỐ TÀI KHOẢN (Nhập tay)",
@@ -131,8 +127,13 @@ function parseDate(raw: unknown): string | null | undefined {
     return `${year}-${pad2(month)}-${pad2(day)}`;
 }
 
+/** Dòng ví dụ trong file mẫu (xem MemberExportService.template): không được tạo thành thành viên thật */
+export const SAMPLE_ROW_MARK = "Xóa dòng ví dụ trước khi import";
+
 const isMaskedValue = (raw: unknown) => {
-    const s = String(raw ?? "").trim().toLowerCase();
+    const s = String(raw ?? "")
+        .trim()
+        .toLowerCase();
     return s === "(đã ẩn)" || s === "(da an)" || /[•*]/.test(s);
 };
 
@@ -186,7 +187,8 @@ function parseStatus(raw: unknown): MemberStatus | null | undefined {
 }
 
 function readSpreadsheet(buffer: Buffer, fileName?: string): XLSX.WorkBook {
-    const isZip = buffer.length >= 2 && buffer[0] === 0x50 && buffer[1] === 0x4b;
+    const isZip =
+        buffer.length >= 2 && buffer[0] === 0x50 && buffer[1] === 0x4b;
     const isOle =
         buffer.length >= 4 &&
         buffer[0] === 0xd0 &&
@@ -217,6 +219,7 @@ export class MemberToolsService {
         private readonly provinces: ProvinceService,
         private readonly catalogs: CatalogService,
         private readonly activityLog: ActivityLogService,
+        private readonly profiles: MemberProfileService,
     ) {}
 
     async getMemberOfUser(user: User) {
@@ -229,7 +232,9 @@ export class MemberToolsService {
 
     /**
      * Import/cập nhật thành viên từ file Excel/CSV (theo mã thành viên).
-     * Tương thích 100% file xuất từ "Xuất xlsx đầy đủ" và không xóa trắng các cột không có trong file.
+     * Tương thích file xuất từ "Xuất xlsx đầy đủ". Cột không có trong file hoặc ô để trống: giữ nguyên dữ liệu cũ
+     * (muốn xóa một thông tin thì sửa trên màn hình thành viên). Cập nhật đi qua MemberProfileService.applyOfficial
+     * như khi Admin sửa tay: có lịch sử từng trường và kỳ bắt đầu áp dụng khi đổi ngân hàng.
      */
     async importFile(
         buffer: Buffer,
@@ -291,36 +296,13 @@ export class MemberToolsService {
             raw: string,
         ): { code: string | null; name: string | null } => {
             if (!raw) return { code: null, name: null };
-            const upper = raw.trim().toUpperCase();
-            const byCode = bankRows.find((b) => b.code.toUpperCase() === upper);
-            if (byCode) {
-                const targetCode = byCode.mergedInto || byCode.code;
-                const target =
-                    bankRows.find((b) => b.code === targetCode) ?? byCode;
+            const code = matchBankCode(bankRows, raw);
+            const target = bankRows.find((b) => b.code === code);
+            if (target)
                 return {
                     code: target.code,
                     name: target.shortName || target.name,
                 };
-            }
-            const value = ` ${normalizePlace(raw)} `;
-            for (const row of bankRows) {
-                const keys = [
-                    ...row.name.split("/"),
-                    row.shortName ?? "",
-                    ...(row.aliases ?? []),
-                ]
-                    .map((item) => normalizePlace(item))
-                    .filter((item) => item.length >= 2);
-                if (keys.some((key) => value.includes(` ${key} `))) {
-                    const targetCode = row.mergedInto || row.code;
-                    const target =
-                        bankRows.find((b) => b.code === targetCode) ?? row;
-                    return {
-                        code: target.code,
-                        name: target.shortName || target.name,
-                    };
-                }
-            }
             return { code: null, name: raw };
         };
 
@@ -410,11 +392,21 @@ export class MemberToolsService {
                     String(cell(field) ?? "")
                         .trim()
                         .replace(/\s+/g, " ");
+                /** Có cột và ô có dữ liệu */
+                const has = (field: string) => text(field) !== "";
+                /** Ô kiểu số đã bị Excel làm tròn (quá 15 chữ số hoặc dạng 1.2E+12): không còn đúng số gốc */
+                const rounded = (field: string) => {
+                    const value = cell(field);
+                    return typeof value === "number"
+                        ? !Number.isSafeInteger(value)
+                        : /^\d+([.,]\d+)?e\+?\d+$/i.test(text(field));
+                };
                 const memberCode = text("memberCode")
                     .replace(/\s+/g, "")
                     .toUpperCase();
                 const fullName = text("fullName");
                 if (!memberCode && !fullName) continue;
+                if (fullName.includes(SAMPLE_ROW_MARK)) continue;
 
                 const fail = (message: string) => {
                     result.errors.push({
@@ -441,6 +433,23 @@ export class MemberToolsService {
                 }
                 seen.add(memberCode);
 
+                const roundedField = [
+                    "phone",
+                    "bankAccount",
+                    "nationalId",
+                ].find(rounded);
+                if (roundedField) {
+                    fail(
+                        `Cột ${COLUMNS[roundedField][0]} bị Excel làm tròn, hãy định dạng cột là Text rồi nhập lại số`,
+                    );
+                    continue;
+                }
+
+                const existing = await this.memberModel.findOne({
+                    where: { memberCode },
+                    raw: true,
+                });
+
                 const values: Record<string, unknown> = {
                     memberCode,
                     memberType:
@@ -450,7 +459,7 @@ export class MemberToolsService {
                     fullName,
                 };
 
-                if (hasCol("gender")) {
+                if (has("gender")) {
                     const gender = parseGender(cell("gender"));
                     if (gender === undefined) {
                         fail("Giới tính chỉ nhận Nam / Nữ / Khác");
@@ -459,79 +468,79 @@ export class MemberToolsService {
                     values.gender = gender;
                 }
 
-                if (hasCol("email")) {
+                if (has("email")) {
                     const email = text("email")
                         .replace(/\s+/g, "")
                         .toLowerCase();
-                    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
                         fail("Email không hợp lệ");
                         continue;
                     }
-                    values.email = email || null;
+                    values.email = email;
                 }
 
-                if (hasCol("phone") && !isMaskedValue(cell("phone"))) {
+                if (has("phone") && !isMaskedValue(cell("phone"))) {
                     values.phone = normalizePhone(cell("phone"));
                 }
 
-                if (
-                    hasCol("bankAccount") &&
-                    !isMaskedValue(cell("bankAccount"))
-                ) {
-                    values.bankAccount =
-                        text("bankAccount").replace(/\s+/g, "") || null;
+                if (has("bankAccount") && !isMaskedValue(cell("bankAccount"))) {
+                    const account = text("bankAccount").replace(/\s+/g, "");
+                    if (
+                        account !== existing?.bankAccount &&
+                        !/^\d{4,30}$/.test(account)
+                    ) {
+                        fail("Số tài khoản chỉ gồm chữ số (4–30 số)");
+                        continue;
+                    }
+                    values.bankAccount = account;
                 }
 
-                if (hasCol("bankName")) {
-                    const bankRaw = text("bankName");
-                    if (!bankRaw) {
-                        values.bankCode = null;
-                        values.bankName = null;
-                    } else {
-                        const resolvedBank = matchBank(bankRaw);
-                        values.bankCode = resolvedBank.code;
-                        values.bankName = resolvedBank.name;
+                if (has("bankName")) {
+                    const bank = matchBank(text("bankName"));
+                    if (!bank.code && existing?.bankCode) {
+                        fail(`Không nhận ra ngân hàng "${bank.name}"`);
+                        continue;
+                    }
+                    // Vẫn là ngân hàng cũ (chỉ khác cách viết) thì không ghi đè
+                    if (!bank.code || bank.code !== existing?.bankCode) {
+                        values.bankCode = bank.code;
+                        values.bankName = bank.name;
                     }
                 }
 
-                const existing = await this.memberModel.findOne({
-                    where: { memberCode },
-                });
-
-                if (
-                    hasCol("nationalId") &&
-                    !isMaskedValue(cell("nationalId"))
-                ) {
-                    const rawId = text("nationalId").replace(/\s+/g, "");
-                    if (rawId) {
-                        if (!/^\d{9,12}$/.test(rawId)) {
-                            fail("Số CCCD phải gồm 9–12 chữ số");
-                            continue;
-                        }
-                        if (seenNationalIds.has(rawId)) {
-                            fail(`Số CCCD ${rawId} bị lặp trong file`);
-                            continue;
-                        }
-                        const dupOwner = await this.memberModel.findOne({
-                            where: {
-                                nationalId: rawId,
-                                ...(existing
-                                    ? { _id: { [Op.ne]: existing._id } }
-                                    : {}),
-                            },
-                            raw: true,
-                        });
-                        if (dupOwner) {
-                            fail(
-                                `Số CCCD ${rawId} đã thuộc thành viên ${dupOwner.memberCode}`,
-                            );
-                            continue;
-                        }
-                        seenNationalIds.add(rawId);
-                        values.nationalId = rawId;
-                    } else {
-                        values.nationalId = null;
+                if (has("nationalId") && !isMaskedValue(cell("nationalId"))) {
+                    let rawId = text("nationalId").replace(/\s+/g, "");
+                    // Ô kiểu số làm mất số 0 ở đầu (mã tỉnh 001–096): bù lại cho đủ 12 số
+                    if (
+                        typeof cell("nationalId") === "number" &&
+                        /^\d{10,11}$/.test(rawId)
+                    )
+                        rawId = rawId.padStart(12, "0");
+                    if (!/^\d{12}$/.test(rawId)) {
+                        fail("Số CCCD gồm 12 chữ số");
+                        continue;
                     }
+                    if (seenNationalIds.has(rawId)) {
+                        fail(`Số CCCD ${rawId} bị lặp trong file`);
+                        continue;
+                    }
+                    const dupOwner = await this.memberModel.findOne({
+                        where: {
+                            nationalId: rawId,
+                            ...(existing
+                                ? { _id: { [Op.ne]: existing._id } }
+                                : {}),
+                        },
+                        raw: true,
+                    });
+                    if (dupOwner) {
+                        fail(
+                            `Số CCCD ${rawId} đã thuộc thành viên ${dupOwner.memberCode}`,
+                        );
+                        continue;
+                    }
+                    seenNationalIds.add(rawId);
+                    values.nationalId = rawId;
                 }
 
                 let badDate: string | null = null;
@@ -540,7 +549,7 @@ export class MemberToolsService {
                     "joinedAt",
                     "allowanceStartDate",
                 ]) {
-                    if (!hasCol(field)) continue;
+                    if (!has(field)) continue;
                     const parsed = parseDate(cell(field));
                     if (parsed === undefined) badDate = field;
                     else values[field] = parsed;
@@ -550,50 +559,51 @@ export class MemberToolsService {
                     continue;
                 }
 
-                if (hasCol("hometown")) {
-                    const raw = text("hometown");
-                    values.hometown = raw || null;
-                    values.hometownCode = raw ? matchProvince(raw) : null;
+                const unknown: string[] = [];
+                if (has("hometown")) {
+                    const code = matchProvince(text("hometown"));
+                    if (code) {
+                        values.hometown = text("hometown");
+                        values.hometownCode = code;
+                    } else unknown.push(`quê quán "${text("hometown")}"`);
                 }
-
-                if (hasCol("addressProvince")) {
-                    const raw = text("addressProvince");
-                    values.addressCode = raw ? matchProvince(raw) : null;
+                if (has("addressProvince")) {
+                    const code = matchProvince(text("addressProvince"));
+                    if (code) values.addressCode = code;
+                    else
+                        unknown.push(
+                            `tỉnh, thành phố "${text("addressProvince")}"`,
+                        );
                 }
-
-                if (hasCol("address")) {
-                    const raw = text("address");
-                    values.address = raw || null;
-                    if (!hasCol("addressProvince") && raw) {
-                        const matched = matchProvince(raw);
+                if (has("address")) {
+                    values.address = text("address");
+                    if (!hasCol("addressProvince")) {
+                        const matched = matchProvince(text("address"));
                         if (matched) values.addressCode = matched;
                     }
                 }
-
-                if (hasCol("major")) {
-                    const raw = text("major");
-                    values.major = raw || null;
-                    values.majorCodes = raw ? matchCareers(raw) : null;
+                for (const [field, codesField, label] of [
+                    ["major", "majorCodes", "ngành học"],
+                    ["occupation", "occupationCodes", "ngành nghề"],
+                ]) {
+                    if (!has(field)) continue;
+                    const codes = matchCareers(String(cell(field)));
+                    if (codes.length) {
+                        values[field] = text(field);
+                        values[codesField] = codes;
+                    } else unknown.push(`${label} "${text(field)}"`);
+                }
+                if (unknown.length) {
+                    fail(`Không có trong danh mục: ${unknown.join(", ")}`);
+                    continue;
                 }
 
-                if (hasCol("occupation")) {
-                    const raw = text("occupation");
-                    values.occupation = raw || null;
-                    values.occupationCodes = raw ? matchCareers(raw) : null;
-                }
-
-                if (hasCol("livingAllowanceType")) {
-                    values.livingAllowanceType =
-                        text("livingAllowanceType") || null;
-                }
-
-                if (hasCol("profileUrl")) {
-                    values.profileUrl = text("profileUrl") || null;
-                }
-
-                if (hasCol("note")) {
-                    values.note = text("note") || null;
-                }
+                for (const field of [
+                    "livingAllowanceType",
+                    "profileUrl",
+                    "note",
+                ])
+                    if (has(field)) values[field] = text(field);
 
                 if (hasCol("status")) {
                     const status = parseStatus(cell("status"));
@@ -608,7 +618,12 @@ export class MemberToolsService {
 
                 try {
                     if (existing) {
-                        await existing.update(values);
+                        await this.profiles.applyOfficial(
+                            existing,
+                            values,
+                            { _id: options?.user?._id ?? null },
+                            "ADMIN",
+                        );
                         result.updated += 1;
                     } else {
                         await this.memberModel.create(values);

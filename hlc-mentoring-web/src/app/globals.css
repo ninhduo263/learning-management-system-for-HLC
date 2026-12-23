@@ -775,7 +775,8 @@ html, body {
   left: 50%;
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 1200;
+  /* Dưới Modal / Drawer (1000) để không che nút Lưu trên điện thoại */
+  z-index: 900;
   display: flex;
   align-items: center;
   gap: 10px;

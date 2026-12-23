@@ -98,9 +98,11 @@ export default function PwaManager() {
     try {
       await deferredPrompt.prompt();
       const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === 'accepted') {
-        setDeferredPrompt(null);
-      }
+      // Mỗi sự kiện chỉ gọi prompt() được một lần: từ chối thì ẩn luôn, bấm lại sẽ lỗi
+      if (choice.outcome === 'accepted') setDeferredPrompt(null);
+      else dismiss();
+    } catch {
+      setDeferredPrompt(null);
     } finally {
       setInstalling(false);
     }
